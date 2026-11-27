@@ -142,7 +142,8 @@ struct NativeSessionsScreen: View {
             sessions = items.sorted { ($0.lastActiveAt ?? 0) > ($1.lastActiveAt ?? 0) }
             error = nil
             hostIndexEnabled = (try? await service.supportsSessionContentSearch()) == true
-            if searchContent && hostIndexEnabled { await syncIndex() }
+            if !hostIndexEnabled { searchContent = false }
+            else if searchContent { await syncIndex() }
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }

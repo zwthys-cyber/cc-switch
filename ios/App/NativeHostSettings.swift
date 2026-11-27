@@ -124,6 +124,16 @@ private struct WorkspaceCloudSync: View {
 
     private var canTransfer: Bool { loaded && draft == saved && draft.enabled && secret.isEmpty }
 
+    private var preserveCredential: Bool {
+        guard let saved, secret.isEmpty else { return false }
+        switch backend {
+        case .webdav:
+            return draft.baseUrl == saved.baseUrl && draft.username == saved.username
+        case .s3:
+            return draft.endpoint == saved.endpoint && draft.region == saved.region && draft.accessKeyId == saved.accessKeyId
+        }
+    }
+
     var body: some View {
         Form {
             if let error { WorkspaceLoadError(message: error, retry: load) }
@@ -145,7 +155,8 @@ private struct WorkspaceCloudSync: View {
                         TextField("访问密钥 ID", text: field(\.accessKeyId))
                         TextField("自定义端点（可选）", text: field(\.endpoint)).keyboardType(.URL)
                     }
-                    SecureField(backend == .webdav ? "密码（留空保留）" : "访问密钥（留空保留）", text: $secret)
+                    let label = backend == .webdav ? "密码" : "访问密钥"
+                    SecureField(preserveCredential ? label + "（留空保留）" : label, text: $secret)
                 }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -190,8 +201,7 @@ private struct WorkspaceCloudSync: View {
 
     private func load() async {
         do {
-            let settings: Settings = try await api.invoke("get_settings")
-            saved = backend == .webdav ? settings.webdavSync : settings.s3Sync
+            saved = try await readConfiguration()
             draft = saved ?? Configuration()
             secret = ""
             loaded = true
@@ -201,6 +211,11 @@ private struct WorkspaceCloudSync: View {
         }
     }
 
+    private func readConfiguration() async throws -> Configuration? {
+        let settings: Settings = try await api.invoke("get_settings")
+        return backend == .webdav ? settings.webdavSync : settings.s3Sync
+    }
+
     private func saveOrTest(save: Bool) async {
         guard !working else { return }
         working = true
@@ -208,6 +223,12 @@ private struct WorkspaceCloudSync: View {
         message = nil
         defer { working = false }
         do {
+            if save || preserveCredential {
+                guard try await readConfiguration() == saved else {
+                    error = "主机上的同步设置已更新，请重新加载后再操作。"
+                    return
+                }
+            }
             var next = draft
             if backend == .webdav { next.password = secret }
             else { next.secretAccessKey = secret }
@@ -215,7 +236,7 @@ private struct WorkspaceCloudSync: View {
             let command = backend.rawValue + (save ? "_sync_save_settings" : "_test_connection")
             let result: Outcome = try await api.invoke(command, args: [
                 "settings": config,
-                (save ? "passwordTouched" : "preserveEmptyPassword"): save ? !secret.isEmpty : secret.isEmpty,
+                (save ? "passwordTouched" : "preserveEmptyPassword"): save ? !preserveCredential : preserveCredential,
             ])
             guard result.success == true else { throw NativeWorkspaceError.commandFailed }
             if save { await load() }
@@ -232,6 +253,10 @@ private struct WorkspaceCloudSync: View {
         message = nil
         defer { working = false }
         do {
+            guard try await readConfiguration() == saved else {
+                error = "主机上的同步设置已更新，请重新加载后再操作。"
+                return
+            }
             let remote: Remote = try await api.invoke(backend.rawValue + "_sync_fetch_remote_info")
             guard remote.empty != true else {
                 message = "远程目录暂无快照。"
@@ -255,6 +280,10 @@ private struct WorkspaceCloudSync: View {
         message = nil
         defer { working = false }
         do {
+            guard try await readConfiguration() == saved else {
+                error = "主机上的同步设置已更新，请重新加载后再操作。"
+                return
+            }
             if action == .download {
                 let current: Remote = try await api.invoke(backend.rawValue + "_sync_fetch_remote_info")
                 guard let id = snapshot?.snapshotId, id == current.snapshotId, current.compatible == true else {

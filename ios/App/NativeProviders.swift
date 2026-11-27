@@ -301,6 +301,7 @@ private struct NativeProviderPresetPicker: View {
                                     Text(preset.categoryName).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
+                            .accessibilityIdentifier("provider-preset")
                         }
                     }
                 }
@@ -317,6 +318,26 @@ private struct NativeProviderPresetPicker: View {
         }
     }
 }
+
+#if DEBUG
+@MainActor
+struct NativePresetPreview: View {
+    @State private var draft: ProviderDraft?
+    private let api = NativeWorkspaceAPI(connection: WorkspaceConnection(
+        url: URL(string: "https://example.test")!, token: String(repeating: "a", count: 32)
+    ))
+
+    var body: some View {
+        if let draft {
+            NativeProviderEditor(api: api, draft: draft, onSaved: {})
+        } else {
+            NativeProviderPresetPicker(tool: .codex) { preset in
+                draft = .new(app: WorkspaceTool.codex.id, preset: preset)
+            }
+        }
+    }
+}
+#endif
 
 private struct ProviderDraft: Identifiable {
     let app: String

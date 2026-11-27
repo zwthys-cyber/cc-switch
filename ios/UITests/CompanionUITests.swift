@@ -52,4 +52,15 @@ final class CompanionUITests: XCTestCase {
         app.tabBars.buttons["更多"].tap()
         XCTAssertTrue(app.buttons["连接设置"].waitForExistence(timeout: 10))
     }
+
+    func testBundledPresetOpensEditorWithEmptySecureCredential() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-preset-ui-test"]
+        app.launch()
+        let preset = app.buttons.matching(identifier: "provider-preset").firstMatch
+        XCTAssertTrue(preset.waitForExistence(timeout: 15))
+        preset.tap()
+        XCTAssertTrue(app.secureTextFields["API Key"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["保存"].isEnabled)
+    }
 }
