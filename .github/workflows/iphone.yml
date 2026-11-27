@@ -15,9 +15,9 @@ permissions:
   contents: read
 
 jobs:
-  simulator:
-    runs-on: macos-26
-    timeout-minutes: 30
+  bridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
@@ -27,11 +27,19 @@ jobs:
         run: |
           cli_dir=$(mktemp -d)
           curl --fail --silent --show-error --location --retry 3 \
-            https://github.com/SaladDay/cc-switch-cli/releases/download/v5.11.4/cc-switch-cli-v5.11.4-darwin-arm64.tar.gz \
+            https://github.com/SaladDay/cc-switch-cli/releases/download/v5.11.4/cc-switch-cli-v5.11.4-linux-x64-musl.tar.gz \
             --output "$cli_dir/cli.tar.gz"
-          echo "aa77310a4947535941e131a5980bd0d63204edcb6b4545c11429d11f45937988  $cli_dir/cli.tar.gz" | shasum -a 256 --check
+          echo "027a8c68b1ee85123ede966be74e1b08ebfb2b99e2549e35c1bc266ba9fa3191  $cli_dir/cli.tar.gz" | sha256sum --check
           tar -xzf "$cli_dir/cli.tar.gz" -C "$cli_dir"
           COMPANION_TEST_CLI="$cli_dir/cc-switch" python3 -m unittest discover -s ios/bridge
+
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Generate the Xcode project
         working-directory: ios
         run: |
