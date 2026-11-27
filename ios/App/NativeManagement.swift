@@ -103,6 +103,7 @@ private struct WorkspaceIntegrations: View {
     @State private var removingSkill: Entry?
     @State private var importingSkills = false
     @State private var skillMessage: String?
+    @State private var confirmingSkillSync = false
 
     var body: some View {
         List {
@@ -173,6 +174,12 @@ private struct WorkspaceIntegrations: View {
         } message: { item in
             Text("从主机及其受管应用卸载「\(item.name)」。")
         }
+        .alert("重新同步 Skills？", isPresented: $confirmingSkillSync) {
+            Button("同步") { Task { await resyncSkills() } }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("按当前 Skills 启用状态更新主机上各应用的配置。")
+        }
     }
 
     private var skillManagement: some View {
@@ -180,6 +187,9 @@ private struct WorkspaceIntegrations: View {
             NavigationLink {
                 WorkspaceSkillDiscovery(api: api, repository: nil, onInstalled: load)
             } label: { Label("发现 Skills", systemImage: "magnifyingglass") }
+            NavigationLink {
+                WorkspaceSkillDiscovery(api: api, repository: nil, publicDirectory: true, onInstalled: load)
+            } label: { Label("搜索 skills.sh", systemImage: "text.magnifyingglass") }
             NavigationLink {
                 WorkspaceSkillRepositories(api: api, onInstalled: load)
             } label: { Label("管理仓库", systemImage: "shippingbox") }
@@ -193,6 +203,7 @@ private struct WorkspaceIntegrations: View {
             NavigationLink {
                 WorkspaceSkillBackups(api: api, onChanged: load)
             } label: { Label("备份与恢复", systemImage: "archivebox") }
+            Button("重新同步到应用", systemImage: "arrow.triangle.2.circlepath") { confirmingSkillSync = true }
         }
         .disabled(updating)
     }
@@ -253,6 +264,28 @@ private struct WorkspaceIntegrations: View {
             } else {
                 skillMessage = receipt.backupPath == nil ? "已卸载「\(entry.name)」。" : "已卸载「\(entry.name)」并生成备份。"
             }
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+
+    private func resyncSkills() async {
+        struct Outcome: Decodable {
+            struct Failure: Decodable { let directory: String }
+            let app: String
+            let ok: Bool
+            let failedSkills: [Failure]
+        }
+        guard !updating else { return }
+        updating = true
+        skillMessage = nil
+        defer { updating = false }
+        do {
+            let results: [Outcome] = try await api.invoke("resync_skills_to_apps")
+            let failed = results.filter { !$0.ok || !$0.failedSkills.isEmpty }
+            let names = failed.map { WorkspaceTool(rawValue: $0.app)?.title ?? $0.app }
+            skillMessage = names.isEmpty ? "Skills 已同步到主机应用。" : "以下应用有同步失败项：\(names.joined(separator: "、"))。"
+            await load()
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }

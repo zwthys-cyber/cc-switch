@@ -31,13 +31,14 @@ struct WorkspaceSkillDiscovery: View {
     private struct Skill: Codable, Identifiable {
         let key: String
         let name: String
-        let description: String
+        let description: String?
         let directory: String
         let readmeUrl: String?
         let repoHost: String?
         let repoOwner: String
         let repoName: String
         let repoBranch: String
+        let installs: Int?
 
         var id: String { key }
         var source: String { repoOwner + "/" + repoName }
@@ -54,8 +55,14 @@ struct WorkspaceSkillDiscovery: View {
         let failures: [SkillCatalogFailure]
     }
 
+    private struct PublicCatalog: Decodable {
+        let skills: [Skill]
+        let totalCount: Int
+    }
+
     let api: NativeWorkspaceAPI
     let repository: WorkspaceSkillRepository?
+    var publicDirectory = false
     var onInstalled: () async -> Void = {}
     @State private var catalog: Catalog?
     @State private var installed = Set<String>()
@@ -66,6 +73,13 @@ struct WorkspaceSkillDiscovery: View {
     @State private var installing = false
     @State private var error: String?
     @State private var message: String?
+    @State private var catalogQuery = ""
+    @State private var nextOffset = 0
+    @State private var publicTotal = 0
+    @State private var generation = UUID()
+
+    private let pageSize = 25
+    private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         List {
@@ -74,19 +88,25 @@ struct WorkspaceSkillDiscovery: View {
                     ForEach(WorkspaceTool.integrationApps) { Text($0.title).tag($0) }
                 }
                 .disabled(installing)
-                Button("刷新仓库", systemImage: "arrow.clockwise") { Task { await load(refresh: true) } }
-                    .disabled(loading || installing)
+                if !publicDirectory {
+                    Button("刷新仓库", systemImage: "arrow.clockwise") { Task { await load(refresh: true) } }
+                        .disabled(loading || installing)
+                }
             }
-            if loading { ProgressView("主机正在读取仓库") }
+            if publicDirectory && query.count < 2 {
+                ContentUnavailableView("搜索 skills.sh", systemImage: "magnifyingglass",
+                                       description: Text("输入至少两个字符。"))
+            }
+            if loading { ProgressView(publicDirectory ? "正在搜索" : "主机正在读取仓库") }
             if installing { ProgressView("正在主机上安装") }
             if let error { WorkspaceLoadError(message: error, retry: retry) }
             if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
-            if let catalog {
+            if let catalog, !publicDirectory || catalogQuery == query {
                 SkillCatalogErrors(failures: catalog.failures)
                 let matches = catalog.skills.filter {
-                    search.isEmpty || $0.name.localizedStandardContains(search)
+                    publicDirectory || search.isEmpty || $0.name.localizedStandardContains(search)
                         || $0.source.localizedStandardContains(search)
-                        || $0.description.localizedStandardContains(search)
+                        || ($0.description?.localizedStandardContains(search) == true)
                 }
                 if matches.isEmpty && !loading && error == nil {
                     ContentUnavailableView(search.isEmpty ? "暂无可安装 Skills" : "找不到 Skills", systemImage: "sparkles")
@@ -94,13 +114,25 @@ struct WorkspaceSkillDiscovery: View {
                 ForEach(matches) { skill in
                     skillRow(skill)
                 }
+                if publicDirectory && nextOffset < publicTotal {
+                    Button("加载更多") { Task { await searchPublic(offset: nextOffset) } }
+                        .disabled(loading || installing)
+                }
             }
         }
-        .navigationTitle(repository?.id ?? "发现 Skills")
+        .navigationTitle(publicDirectory ? "skills.sh" : (repository?.id ?? "发现 Skills"))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "搜索名称、说明或仓库")
-        .refreshable { await load(refresh: true) }
-        .task { await load() }
+        .refreshable { await retry() }
+        .task(id: publicDirectory ? query : "") {
+            if publicDirectory { await searchPublic() }
+            else { await load() }
+        }
+        .onChange(of: installing) {
+            if !installing, publicDirectory, query != catalogQuery {
+                Task { await searchPublic() }
+            }
+        }
         .alert("在主机安装 Skill？", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
         ), presenting: pending) { skill in
@@ -113,8 +145,8 @@ struct WorkspaceSkillDiscovery: View {
 
     private func skillRow(_ skill: Skill) -> some View {
         DisclosureGroup {
-            if !skill.description.isEmpty {
-                Text(skill.description).font(.footnote).foregroundStyle(.secondary)
+            if let description = skill.description, !description.isEmpty {
+                Text(description).font(.footnote).foregroundStyle(.secondary)
             }
             if let url = skill.readme { Link("查看说明", destination: url) }
             if installed.contains(skill.key) {
@@ -126,13 +158,54 @@ struct WorkspaceSkillDiscovery: View {
         } label: {
             VStack(alignment: .leading, spacing: 5) {
                 Text(skill.name).font(.body.weight(.semibold))
-                Text(skill.source).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                let subtitle = skill.installs.map { "\(skill.source) · \($0.formatted()) 次安装" } ?? skill.source
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .buttonStyle(.borderless)
     }
 
-    private func retry() async { await load(refresh: true) }
+    private func retry() async {
+        if publicDirectory { await searchPublic() }
+        else { await load(refresh: true) }
+    }
+
+    private func searchPublic(offset: Int = 0) async {
+        guard !installing, offset == 0 || !loading else { return }
+        let currentQuery = query
+        let attempt = UUID()
+        generation = attempt
+        if offset == 0 {
+            catalog = nil
+            publicTotal = 0
+            nextOffset = 0
+        }
+        error = nil
+        loading = currentQuery.count >= 2
+        guard loading else { return }
+        defer { if generation == attempt { loading = false } }
+        do {
+            if offset == 0 { try await Task.sleep(for: .milliseconds(300)) }
+            async let local: [WorkspaceSkillSummary] = api.invoke("get_installed_skills")
+            let page: PublicCatalog = try await api.invoke("search_skills_sh", args: [
+                "query": currentQuery, "limit": pageSize, "offset": offset,
+            ])
+            let current = try await local
+            guard !Task.isCancelled, currentQuery == query, generation == attempt else { return }
+            var rows = offset == 0 ? [] : (catalog?.skills ?? [])
+            var existing = Set(rows.map(\.id))
+            rows.append(contentsOf: page.skills.filter { existing.insert($0.id).inserted })
+            catalog = Catalog(skills: rows, failures: [])
+            catalogQuery = currentQuery
+            installed = Set(current.map(\.id))
+            nextOffset = offset + page.skills.count
+            publicTotal = page.skills.count < pageSize ? nextOffset : page.totalCount
+        } catch {
+            if !Task.isCancelled, currentQuery == query, generation == attempt {
+                self.error = error.localizedDescription
+            }
+        }
+    }
 
     private func load(refresh: Bool = false) async {
         guard !loading, !installing else { return }
@@ -166,7 +239,10 @@ struct WorkspaceSkillDiscovery: View {
         defer { installing = false }
         do {
             let data = try JSONEncoder().encode(skill)
-            let record = try JSONSerialization.jsonObject(with: data)
+            guard var record = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw NativeWorkspaceError.invalidResponse
+            }
+            record["description"] = skill.description ?? ""
             let result: WorkspaceSkillSummary = try await api.invoke("install_skill_unified", args: [
                 "skill": record, "currentApp": tool.id,
             ])
