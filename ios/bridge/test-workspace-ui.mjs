@@ -81,6 +81,8 @@ const browser = await chromium.launch({ channel: "chrome" });
 try {
   const page = await browser.newPage({ ...devices["iPhone 13"], locale: "en-US" });
   await page.goto(base);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await page.screenshot({ path: "workspace-screenshots/connection.png" });
   await page.locator("#mobile-token").fill(token);
   await page.locator('#mobile-connect-form button[type="submit"]').click();
   const tabs = page.locator(".mobile-workspace-nav");
@@ -114,7 +116,8 @@ try {
   const received = [];
   await page.route("**/mobile-api/chat", async (route) => {
     received.push(route.request().postDataJSON());
-    await route.fulfill({ contentType: "text/event-stream", body: 'event: delta\\ndata: "测试回复"\\n\\nevent: done\\ndata: {}\\n\\n' });
+    const body = ["event: delta", 'data: "测试回复"', "", "event: done", "data: {}", "", ""].join("\n");
+    await route.fulfill({ contentType: "text/event-stream", body });
   });
   await tabs.getByRole("button", { name: "Chat", exact: true }).click();
   const input = page.getByRole("textbox", { name: "输入消息" });
