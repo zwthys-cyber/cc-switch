@@ -21,12 +21,45 @@ struct NativeProviders: View {
     }
 
     private struct Entry: Decodable, Identifiable {
+        struct Meta: Decodable { let liveConfigManaged: Bool? }
         let id: String
         let name: String
         let category: String?
         let notes: String?
         let sortIndex: Int?
+        let meta: Meta?
     }
+
+    private enum Change {
+        case add(Entry), remove(Entry), delete(Entry), importCurrent
+
+        var title: String {
+            switch self {
+            case .add: "添加到主机配置？"
+            case .remove: "从主机配置移除？"
+            case .delete: "删除供应商？"
+            case .importCurrent: "导入主机当前配置？"
+            }
+        }
+
+        var destructive: Bool {
+            switch self {
+            case .remove, .delete: true
+            default: false
+            }
+        }
+
+        var message: String {
+            switch self {
+            case let .add(entry): "将「\(entry.name)」加入主机应用的供应商配置。"
+            case let .remove(entry): "主机应用将移除「\(entry.name)」。它仍会保留在供应商列表中。"
+            case let .delete(entry): "将从主机的 CC Switch 供应商列表中删除「\(entry.name)」。"
+            case .importCurrent: "将主机应用当前使用的配置导入供应商列表。"
+            }
+        }
+    }
+
+    private struct PiState: Decodable { let enabledProviderIds: [String] }
 
     private struct Routes: Decodable {
         let warnings: [String]
@@ -38,6 +71,7 @@ struct NativeProviders: View {
     @State private var rows = [Entry]()
     @State private var directID: String?
     @State private var mode: ModeStatus?
+    @State private var liveIDs: Set<String>?
     @State private var selected: Entry?
     @State private var modeChange: Mode?
     @State private var editing: ProviderDraft?
@@ -47,6 +81,7 @@ struct NativeProviders: View {
     @State private var updating = false
     @State private var error: String?
     @State private var warnings = [String]()
+    @State private var pending: Change?
 
     private var routingTools: [WorkspaceTool] { [.codex, .claude, .claudeDesktop, .gemini, .grokbuild] }
     private var stackTools: [WorkspaceTool] { [.codex, .claude, .claudeDesktop] }
@@ -77,6 +112,12 @@ struct NativeProviders: View {
             if loadedTool == tool {
                 ForEach(warnings, id: \.self) { Text($0).font(.footnote) }
                 providerRows
+                Section {
+                    Button("导入主机当前配置", systemImage: "square.and.arrow.down") {
+                        pending = .importCurrent
+                    }
+                    .disabled(updating)
+                }
             } else {
                 ProgressView("正在加载供应商")
             }
@@ -106,6 +147,14 @@ struct NativeProviders: View {
             Button("取消", role: .cancel) {}
         } message: { option in
             Text("将主机上的 \(tool.title) 切换为\(option.title)模式。")
+        }
+        .alert(pending?.title ?? "", isPresented: Binding(
+            get: { pending != nil }, set: { if !$0 { pending = nil } }
+        ), presenting: pending) { action in
+            Button("确认", role: action.destructive ? .destructive : nil) { Task { await apply(action) } }
+            Button("取消", role: .cancel) {}
+        } message: { action in
+            Text(action.message)
         }
         .sheet(item: $editing) { draft in
             NativeProviderEditor(api: api, draft: draft, onSaved: load)
@@ -146,6 +195,9 @@ struct NativeProviders: View {
                         if activeID == entry.id {
                             Label("使用中", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(Color.indigo).font(.caption.weight(.semibold))
+                        } else if liveIDs?.contains(entry.id) == true {
+                            Label("已添加", systemImage: "checkmark.circle")
+                                .foregroundStyle(.secondary).font(.caption)
                         }
                     }
                     .padding(.vertical, 4)
@@ -153,9 +205,35 @@ struct NativeProviders: View {
                 .buttonStyle(.plain)
                 .disabled(updating || activeID == entry.id || (routingTools.contains(tool) && mode == nil))
                 .swipeActions(allowsFullSwipe: false) {
+                    if activeID != entry.id && entry.category != "official" {
+                        Button("删除", role: .destructive) { pending = .delete(entry) }.disabled(updating)
+                    }
                     Button("编辑", systemImage: "pencil") { Task { await editProvider(entry) } }
                         .tint(.indigo)
                         .disabled(updating)
+                }
+                .contextMenu {
+                    Button("编辑", systemImage: "pencil") { Task { await editProvider(entry) } }.disabled(updating)
+                    if let liveIDs, activeID != entry.id {
+                        if liveIDs.contains(entry.id) {
+                            Button(role: .destructive) {
+                                pending = .remove(entry)
+                            } label: {
+                                Label("从配置移除", systemImage: "minus.circle")
+                            }
+                            .disabled(updating)
+                        } else if [.kimi, .copilot].contains(tool), entry.category != "official" {
+                            Button("添加到配置", systemImage: "plus.circle") { pending = .add(entry) }.disabled(updating)
+                        }
+                    }
+                    if activeID != entry.id && entry.category != "official" {
+                        Button(role: .destructive) {
+                            pending = .delete(entry)
+                        } label: {
+                            Label("删除供应商", systemImage: "trash")
+                        }
+                        .disabled(updating)
+                    }
                 }
             }
         }
@@ -173,6 +251,7 @@ struct NativeProviders: View {
                 currentMode = nil
             }
             let (providers, id) = try await (entries, currentID)
+            let live = try? await liveMembership(for: current, rows: providers)
             guard !Task.isCancelled, current == tool else { return }
             rows = providers.values.sorted { first, second in
                 let firstOrder = first.sortIndex ?? Int.max
@@ -182,6 +261,7 @@ struct NativeProviders: View {
             }
             directID = currentMode?.directProviderId ?? id
             mode = currentMode
+            liveIDs = live
             if loadedTool != current { warnings = [] }
             loadedTool = current
             error = nil
@@ -191,10 +271,50 @@ struct NativeProviders: View {
                 rows = []
                 directID = nil
                 mode = nil
+                liveIDs = nil
                 warnings = []
             }
             loadedTool = current
             self.error = error.localizedDescription
+        }
+    }
+
+    private func liveMembership(for tool: WorkspaceTool, rows: [String: Entry]) async throws -> Set<String>? {
+        guard tool.additive else { return nil }
+        switch tool {
+        case .opencode, .openclaw, .hermes, .zcode:
+            let ids: [String] = try await api.invoke("get_\(tool.id)_live_provider_ids")
+            return Set(ids)
+        case .pi, .omp:
+            let state: PiState = try await api.invoke("get_\(tool.id)_current_state")
+            return Set(state.enabledProviderIds)
+        default:
+            return Set(rows.values.filter { $0.meta?.liveConfigManaged == true }.map(\.id))
+        }
+    }
+
+    private func apply(_ action: Change) async {
+        guard !updating, loadedTool == tool else { return }
+        updating = true
+        defer { updating = false }
+        var args = ["app": tool.id]
+        let command: String
+        switch action {
+        case let .add(entry): command = "add_provider_to_live_config"; args["id"] = entry.id
+        case let .remove(entry): command = "remove_provider_from_live_config"; args["id"] = entry.id
+        case let .delete(entry): command = "delete_provider"; args["id"] = entry.id
+        case .importCurrent: command = "import_default_config"
+        }
+        do {
+            let changed: Bool = try await api.invoke(command, args: args)
+            await load()
+            if changed { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+            else { warnings = ["主机没有需要更新的供应商配置。"] }
+        } catch {
+            if !Task.isCancelled {
+                await load()
+                self.error = error.localizedDescription
+            }
         }
     }
 

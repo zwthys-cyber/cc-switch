@@ -156,6 +156,8 @@ struct WorkspaceUsage: Decodable {
     let totalCost: String
     let totalInputTokens: Int
     let totalOutputTokens: Int
+    var totalCacheReadTokens: Int?
+    var successRate: Double?
 }
 
 enum NativeWorkspaceError: LocalizedError {

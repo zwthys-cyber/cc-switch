@@ -59,6 +59,19 @@ for (const [name, args] of [
   await command(name, args);
 }
 
+const usageEnd = Math.floor(Date.now() / 1000);
+const usageScope = { appType: "codex", startDate: usageEnd - 86400, endDate: usageEnd };
+const usage = await command("get_usage_summary", usageScope);
+assert.equal(typeof usage.totalRequests, "number");
+assert.equal(typeof usage.totalCost, "string");
+for (const name of ["get_usage_trends", "get_provider_stats", "get_model_stats"]) {
+  assert(Array.isArray(await command(name, usageScope)), name);
+}
+const logs = await command("get_request_logs", { filters: usageScope, page: 0, pageSize: 25 });
+assert(Array.isArray(logs.data));
+assert.equal(logs.page, 0);
+assert.equal(logs.pageSize, 25);
+
 const settings = await command("get_settings");
 await command("save_settings", { settings: {
   ...settings, language: "en", firstRunNoticeConfirmed: true,

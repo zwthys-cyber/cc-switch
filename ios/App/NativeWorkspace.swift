@@ -29,7 +29,7 @@ struct NativeWorkspace: View {
             .tabItem { Label("会话", systemImage: "clock.arrow.circlepath") }
 
             NavigationStack {
-                NativeUsageScreen(service: service)
+                NativeUsageScreen(service: service, api: management)
             }
             .tabItem { Label("用量", systemImage: "chart.bar.xaxis") }
 
@@ -48,42 +48,6 @@ struct NativeWorkspace: View {
             .tabItem { Label("更多", systemImage: "ellipsis") }
         }
         .tint(.indigo)
-    }
-}
-
-private struct NativeUsageScreen: View {
-    let service: any NativeWorkspaceService
-    @State private var summary: WorkspaceUsage?
-    @State private var error: String?
-
-    var body: some View {
-        List {
-            if let summary {
-                Section("累计用量") {
-                    LabeledContent("请求数", value: summary.totalRequests.formatted())
-                    LabeledContent("输入 Token", value: summary.totalInputTokens.formatted())
-                    LabeledContent("输出 Token", value: summary.totalOutputTokens.formatted())
-                    LabeledContent("费用（USD）", value: summary.totalCost)
-                }
-            }
-            if let error {
-                WorkspaceLoadError(message: error, retry: load)
-            } else if summary == nil {
-                ProgressView("正在获取用量")
-            }
-        }
-        .navigationTitle("用量")
-        .task { await load() }
-        .refreshable { await load() }
-    }
-
-    private func load() async {
-        do {
-            summary = try await service.usage()
-            error = nil
-        } catch {
-            if !Task.isCancelled { self.error = error.localizedDescription }
-        }
     }
 }
 

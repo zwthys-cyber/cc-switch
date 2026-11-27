@@ -34,6 +34,13 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
     static let pluginApps: [Self] = [.claude, .codex, .grokbuild, .mcode, .openclaw, .pi, .agy]
     static let profileApps: [Self] = [.claude, .codex, .claudeDesktop]
     static let integrationApps = allCases.filter { $0 != .claudeDesktop && $0 != .openclaw }
+
+    var additive: Bool {
+        switch self {
+        case .claude, .claudeDesktop, .codex, .gemini, .grokbuild, .agy: false
+        default: true
+        }
+    }
 }
 
 struct NativeManagementLinks: View {
