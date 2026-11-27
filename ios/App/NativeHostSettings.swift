@@ -293,9 +293,20 @@ private struct WorkspaceCloudSync: View {
             }
             let suffix = action == .clear ? "clear_settings" : action.rawValue
             let result: Outcome = try await api.invoke(backend.rawValue + "_sync_" + suffix)
-            if result.success == false { throw NativeWorkspaceError.commandFailed }
+            let confirmation: String
+            switch action {
+            case .upload:
+                guard result.status == "uploaded" else { throw NativeWorkspaceError.commandFailed }
+                confirmation = "主机快照已上传。"
+            case .download:
+                guard result.status == "downloaded" else { throw NativeWorkspaceError.commandFailed }
+                confirmation = "主机快照已恢复。"
+            case .clear:
+                guard result.success == true else { throw NativeWorkspaceError.commandFailed }
+                confirmation = "已清除同步设置。"
+            }
             await load()
-            message = result.warning ?? "操作完成。"
+            message = result.warning ?? confirmation
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }

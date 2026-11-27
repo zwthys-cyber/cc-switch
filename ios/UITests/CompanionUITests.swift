@@ -1,6 +1,11 @@
 import XCTest
 
 final class CompanionUITests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
     func testWorkspaceRequiresHTTPS() {
         let app = XCUIApplication()
         app.launch()
@@ -27,10 +32,12 @@ final class CompanionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--native-ui-test"]
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["对话"].waitForExistence(timeout: 10))
-        app.tabBars.buttons["对话"].tap()
+        let chat = app.tabBars.buttons["对话"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 15))
+        chat.tap()
         let input = app.descendants(matching: .any).matching(identifier: "native-chat-input").firstMatch
-        XCTAssertTrue(input.waitForExistence(timeout: 10))
+        if !input.waitForExistence(timeout: 5), !chat.isSelected { chat.tap() }
+        XCTAssertTrue(input.waitForExistence(timeout: 15))
         input.tap()
         input.typeText("Hello")
         app.buttons["发送消息"].tap()
@@ -41,16 +48,21 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(session.waitForExistence(timeout: 10))
         session.tap()
         XCTAssertTrue(app.staticTexts["主机会话正文"].waitForExistence(timeout: 10))
-        app.buttons["会话操作"].tap()
-        XCTAssertTrue(app.buttons["导出 Markdown"].waitForExistence(timeout: 10))
-        app.buttons["导出 Markdown"].tap()
-        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 10) || app.buttons["Cancel"].exists)
-        let cancel = app.buttons["取消"].exists ? app.buttons["取消"] : app.buttons["Cancel"]
-        cancel.tap()
         app.tabBars.buttons["用量"].tap()
         XCTAssertTrue(app.staticTexts["累计用量"].waitForExistence(timeout: 10))
         app.tabBars.buttons["更多"].tap()
         XCTAssertTrue(app.buttons["连接设置"].waitForExistence(timeout: 10))
+
+        app.tabBars.buttons["会话"].tap()
+        XCTAssertTrue(app.staticTexts["主机会话正文"].waitForExistence(timeout: 10))
+        app.buttons["会话操作"].tap()
+        XCTAssertTrue(app.buttons["导出 Markdown"].waitForExistence(timeout: 10))
+        app.buttons["导出 Markdown"].tap()
+        let save = app.buttons.matching(NSPredicate(format: "label IN %@", ["Save", "存储", "保存"])).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 15))
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        XCTAssertTrue(app.staticTexts["主机会话正文"].waitForExistence(timeout: 15))
     }
 
     func testBundledPresetOpensEditorWithEmptySecureCredential() {
