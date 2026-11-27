@@ -63,6 +63,7 @@ interface SidebarProps {
   onExitSettings: () => void;
   /** 打开了「启动时检查应用更新」并且查到了新版本 */
   appsUpdateAvailable?: boolean;
+  mobile?: boolean;
 }
 
 type DirectoryProps = SidebarProps & { collapsed: boolean };
@@ -76,8 +77,9 @@ type DirectoryProps = SidebarProps & { collapsed: boolean };
 export function Sidebar(props: SidebarProps) {
   const { t } = useTranslation();
   const navRef = useRef<HTMLElement>(null);
-  const { collapsed, toggle, width } = useSidebarCollapsed(navRef);
-  const { view } = props;
+  const layout = useSidebarCollapsed(navRef);
+  const { view, mobile } = props;
+  const collapsed = mobile ? false : layout.collapsed;
   const inSettings = view === "settings";
 
   return (
@@ -87,7 +89,7 @@ export function Sidebar(props: SidebarProps) {
       className={cn(
         "relative flex h-full shrink-0 flex-col overflow-hidden whitespace-nowrap border-e border-border bg-sidebar text-body text-fg-1",
       )}
-      style={{ width }}
+      style={mobile ? undefined : { width: layout.width }}
     >
       <a
         href="#main-content"
@@ -95,7 +97,7 @@ export function Sidebar(props: SidebarProps) {
       >
         {t("nav.skipToContent")}
       </a>
-      <SidebarTopBar collapsed={collapsed} onToggle={toggle} />
+      {!mobile && <SidebarTopBar collapsed={collapsed} onToggle={layout.toggle} />}
       {inSettings ? (
         <SettingsDirectory {...props} collapsed={collapsed} />
       ) : (

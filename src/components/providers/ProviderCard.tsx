@@ -526,12 +526,12 @@ export function ProviderCard({
         dragHandleProps?.isDragging && "cursor-grabbing shadow-v7-md",
       )}
     >
-      <div className="flex min-h-card items-center gap-3 py-card-y pe-3 ps-2">
+      <div className="mobile-provider-card flex min-h-card items-center gap-3 py-card-y pe-3 ps-2">
         {dragHandleProps ? (
           <button
             type="button"
             className={cn(
-              "flex h-6 w-4 shrink-0 cursor-grab items-center justify-center text-fg-3 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 active:cursor-grabbing",
+              "mobile-provider-drag flex h-6 w-4 shrink-0 cursor-grab items-center justify-center text-fg-3 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 active:cursor-grabbing",
               dragHandleProps.isDragging && "cursor-grabbing opacity-100",
             )}
             aria-label={t("provider.dragHandle")}
@@ -558,7 +558,7 @@ export function ProviderCard({
         />
 
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="mobile-provider-name flex min-w-0 items-center gap-1.5">
             <h3
               className={cn(
                 "m-0 min-w-0 truncate text-strong",
@@ -645,7 +645,7 @@ export function ProviderCard({
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="mobile-provider-controls flex shrink-0 items-center gap-3">
           {/* 额度列 136 宽，带重置倒计时时 194 宽（见 QuotaLines） */}
           <div className="max-w-[208px] text-end">
             <div className="flex items-center justify-end gap-1">

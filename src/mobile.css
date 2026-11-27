@@ -159,3 +159,99 @@
 [data-mobile-workspace] .mobile-navigation-sheet nav button {
   min-height: 44px;
 }
+
+[data-mobile-workspace] .mobile-provider-header {
+  min-height: 56px;
+}
+
+[data-mobile-workspace] .mobile-provider-header button {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+[data-mobile-workspace] .mobile-provider-header .mobile-provider-connection {
+  margin-inline-start: 0;
+}
+
+[data-mobile-workspace] .mobile-provider-header .mobile-provider-add {
+  padding-inline: 11px;
+}
+
+[data-mobile-workspace] .mobile-provider-add-label {
+  display: none;
+}
+
+[data-mobile-workspace] .mobile-provider-card {
+  display: grid;
+  grid-template-columns: 18px auto minmax(0, 1fr);
+  gap: 9px;
+  padding: 12px;
+}
+
+[data-mobile-workspace] .mobile-provider-drag {
+  opacity: 1;
+  touch-action: none;
+}
+
+[data-mobile-workspace] .mobile-provider-name {
+  flex-wrap: wrap;
+}
+
+[data-mobile-workspace] .mobile-provider-controls {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  border-top: 1px solid hsl(var(--border));
+  padding-top: 5px;
+}
+
+[data-mobile-workspace] .mobile-provider-actions {
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+[data-mobile-workspace] .mobile-provider-primary {
+  min-width: 0;
+}
+
+[data-mobile-workspace] .mobile-provider-actions button {
+  min-width: 42px;
+  min-height: 42px;
+}
+
+[data-mobile-workspace] .mobile-mode-row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+[data-mobile-workspace] .mobile-mode-group {
+  flex: 1 1 calc(100% - 38px);
+  height: 42px;
+  min-width: 0;
+}
+
+[data-mobile-workspace] .mobile-mode-group button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 36px;
+  gap: 4px;
+  padding-inline: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+[data-mobile-workspace] .mobile-mode-group button svg {
+  flex-shrink: 0;
+}
+
+[data-mobile-workspace] .mobile-mode-spacer {
+  display: none;
+}
+
+[data-mobile-workspace] .mobile-mode-search:not(:empty) {
+  flex-basis: 100%;
+  order: 2;
+}

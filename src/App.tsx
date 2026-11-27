@@ -1513,6 +1513,7 @@ function App() {
   const renderAppPageHeader = () => (
     <AppPageHeader
       variant="app"
+      className="mobile-provider-header"
       icon={<AppGlyph app={activeApp} size={20} badgeClassName="bg-app" />}
       title={APP_DISPLAY_NAME[activeApp]}
       truncateTitle={currentView === "providers" && Boolean(modeAppId)}
@@ -1520,7 +1521,7 @@ function App() {
         currentView === "providers" && modeAppId ? (
           <div
             ref={setConnectionStatusSlot}
-            className="ms-2 flex min-w-0 max-w-[280px] items-center"
+            className="mobile-provider-connection ms-2 flex min-w-0 max-w-[280px] items-center"
           />
         ) : undefined
       }
@@ -1574,10 +1575,12 @@ function App() {
             <Button
               variant="solid"
               size="regular"
+              className="mobile-provider-add"
+              aria-label={t("provider.addProvider")}
               onClick={() => openAddProvider(currentModeView)}
             >
               <Plus className="h-4 w-4" />
-              {t("provider.addProvider")}
+              <span className="mobile-provider-add-label">{t("provider.addProvider")}</span>
             </Button>
           )}
           {currentView === "hermesMemory" && (

@@ -80,12 +80,18 @@ try {
   await page.locator("#mobile-connect-form button").click();
   const tabs = page.locator(".mobile-workspace-nav");
   await tabs.waitFor({ timeout: 30000 });
+  for (const name of ["Claude Code", "iPhone Test"]) {
+    const heading = page.getByRole("heading", { name, exact: true });
+    await heading.waitFor();
+    assert(await heading.evaluate((element) => element.scrollWidth <= element.clientWidth), name);
+  }
   await page.screenshot({ path: "workspace-screenshots/providers.png" });
   await tabs.getByRole("button", { name: /usage|用量/i }).click();
   await tabs.getByRole("button", { name: /usage|用量/i }).and(page.locator('[aria-current="page"]')).waitFor();
   await tabs.getByRole("button", { name: /more|更多/i }).click();
   const navigation = page.locator(".mobile-navigation-sheet");
   await navigation.waitFor();
+  await navigation.getByText("Accounts", { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await page.screenshot({ path: "workspace-screenshots/navigation.png" });
   for (const name of ["MCP", "Skills", "Prompts", "Plugins", "Accounts"]) {

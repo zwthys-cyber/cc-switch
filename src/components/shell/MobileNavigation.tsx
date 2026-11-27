@@ -49,6 +49,7 @@ export function MobileNavigation(props: Props) {
           <div className="min-h-0 flex-1 overflow-hidden">
             <Sidebar
               {...props}
+              mobile
               onSelectApp={(app) => {
                 setOpen(false);
                 props.onSelectApp(app);

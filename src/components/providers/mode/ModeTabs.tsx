@@ -77,12 +77,12 @@ export function ModeTabs({
   );
 
   return (
-    <div className="flex min-h-12 shrink-0 items-center gap-4 px-6 pt-3">
+    <div className="mobile-mode-row flex min-h-12 shrink-0 items-center gap-4 px-6 pt-3">
       <div
         ref={indicator.ref}
         role="group"
         aria-label={t("mode.tabsLabel")}
-        className="relative inline-flex h-9 shrink-0 items-center gap-0.5 rounded-[10px] bg-subtle p-[3px]"
+        className="mobile-mode-group relative inline-flex h-9 shrink-0 items-center gap-0.5 rounded-[10px] bg-subtle p-[3px]"
       >
         <SegmentThumb
           rect={indicator.rect}
@@ -137,11 +137,11 @@ export function ModeTabs({
         ))}
       </HelpTip>
 
-      <div className="flex-1" />
+      <div className="mobile-mode-spacer flex-1" />
       {searchSlotRef && (
         <div
           ref={searchSlotRef}
-          className="flex min-w-0 shrink items-center empty:hidden"
+          className="mobile-mode-search flex min-w-0 shrink items-center empty:hidden"
         />
       )}
 
