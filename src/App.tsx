@@ -79,6 +79,8 @@ import {
   type View,
 } from "@/lib/navigation";
 import { Sidebar } from "@/components/shell/Sidebar";
+import { MobileNavigation } from "@/components/shell/MobileNavigation";
+import { isMobileWorkspace } from "@/lib/mobileWorkspace";
 import { useUpdate } from "@/contexts/UpdateContext";
 import { AutoUpdatePrompt } from "@/components/AutoUpdatePrompt";
 import { NewLayoutDialog } from "@/components/shell/NewLayoutDialog";
@@ -1903,12 +1905,14 @@ function App() {
     return isAppPage(currentView) ? renderAppPage() : renderGlobalPage();
   };
 
+  const Navigation = isMobileWorkspace ? MobileNavigation : Sidebar;
+
   return (
     <WindowControlsContext.Provider
-      value={useAppWindowControls ? <WindowControls /> : null}
+      value={!isMobileWorkspace && useAppWindowControls ? <WindowControls /> : null}
     >
-      <div className="flex h-screen overflow-hidden bg-app text-fg-1 selection:bg-action/25">
-        <Sidebar
+      <div className="mobile-workspace-shell flex h-screen overflow-hidden bg-app text-fg-1 selection:bg-action/25">
+        <Navigation
           activeApp={activeApp}
           view={currentView}
           visibleApps={visibleApps}

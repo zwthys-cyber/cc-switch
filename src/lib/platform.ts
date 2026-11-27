@@ -1,3 +1,5 @@
+import { isMobileWorkspace } from "./mobileWorkspace";
+
 // 轻量平台检测，避免在 SSR 或无 navigator 的环境报错
 export const isMac = (): boolean => {
   try {
@@ -37,13 +39,13 @@ export const isLinux = (): boolean => {
 //
 // 这些常量设计为通过 JSX 属性 spread 消费（`{...DRAG_REGION_ATTR}`），
 // 禁用时完全不渲染属性，避免被拖拽脚本或 CSS 选择器识别为拖拽区域。
-export const DRAG_REGION_ENABLED = !isLinux();
+export const DRAG_REGION_ENABLED = !isMobileWorkspace && !isLinux();
 
 export const DRAG_REGION_ATTR: Record<string, unknown> = DRAG_REGION_ENABLED
   ? { "data-tauri-drag-region": true }
   : {};
 
 // 与 index.css 中的 .is-mac 规则保持一致：原生拖拽 CSS 只用于 macOS。
-export const DRAG_REGION_STYLE: Record<string, unknown> = isMac()
+export const DRAG_REGION_STYLE: Record<string, unknown> = isMac() && !isMobileWorkspace
   ? { WebkitAppRegion: "drag" }
   : {};

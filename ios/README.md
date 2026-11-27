@@ -1,8 +1,16 @@
 # CC Switch iPhone 伴侣应用
 
-iOS 17 及以上。手机可以查看并切换主机上 Codex、Claude Code 和 Gemini CLI 的现有供应商。切换由 [CC Switch CLI](https://github.com/SaladDay/cc-switch-cli) 执行。请先在主机上初始化对应的编程工具，并确保 CLI 能打开你的 CC Switch 数据库。CLI 与桌面版的数据库版本可能不同，混用前请检查兼容性。
+iOS 17 及以上。桌面工作台在手机上显示适配触控的 CC Switch 界面，管理的是运行桌面版的那台主机。精简连接模式可查看并切换 Codex、Claude Code 和 Gemini CLI 的现有供应商。
 
-## 连接主机
+## 桌面工作台
+
+1. 在目标主机上安装并启动这个 fork 构建的桌面版。启动进程前设置 `CC_SWITCH_MOBILE_TOKEN`，例如用 `openssl rand -hex 32` 生成随机令牌。令牌持有者可以用主机用户的权限管理 CC Switch 配置和凭据，只应分享给该主机的管理员。
+2. 桌面版监听 `127.0.0.1:8766`。可用 `CC_SWITCH_MOBILE_PORT` 更改端口。用私有网络的 HTTPS 反向代理转发端口，例如 `tailscale serve --bg http://127.0.0.1:8766`，然后让 iPhone 加入同一网络。
+3. 在 iPhone App 选择「桌面工作台」，输入主机的 HTTPS 地址。在工作台输入令牌。操作作用于主机的数据库、配置文件和编程工具。主机终端、托盘、系统设置或原生文件选择器之类的操作仍由主机处理。
+
+## 精简连接
+
+这一路径可在无桌面环境的 macOS 或 Linux 主机使用。切换由 [CC Switch CLI](https://github.com/SaladDay/cc-switch-cli) 执行。请先初始化对应的编程工具，并确保 CLI 能打开你的 CC Switch 数据库。CLI 与桌面版的数据库版本可能不同，混用前请检查兼容性。
 
 1. 在运行编程工具的 macOS 或 Linux 主机上，用同一个系统用户配置 CC Switch CLI。CLI 应在 PATH 中，或用 `--cli` 指定绝对路径。配置目录默认是 `~/.cc-switch`，可用 `CC_SWITCH_CONFIG_DIR` 指定。
 2. 在该主机的 shell 中启动桥接服务。下列随机令牌需要填到 iPhone，重启时可从私有配置恢复同一个令牌。
@@ -19,4 +27,4 @@ iOS 17 及以上。手机可以查看并切换主机上 Codex、Claude Code 和 
 
 ## GitHub Actions
 
-`iPhone` 工作流在 GitHub 托管的 Linux 上验证桥接服务和 CC Switch CLI，在 macOS 上运行 iPhone 模拟器测试并构建真机应用。Actions 分别上传模拟器应用和未签名的真机应用。真机安装需要 Apple 签名，可用 Xcode 构建安装或通过 TestFlight 分发。
+`iPhone` 工作流在 GitHub 托管的 Linux 上验证主机桥接并构建桌面工作台，在 macOS 上运行 iPhone 模拟器测试并构建真机应用。Actions 上传工作台测试截图、模拟器应用和未签名的真机应用。真机安装需要 Apple 签名，可用 Xcode 构建安装或通过 TestFlight 分发。

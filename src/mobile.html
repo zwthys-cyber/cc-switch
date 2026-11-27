@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN" data-mobile-workspace>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>CC Switch</title>
+  </head>
+  <body>
+    <div id="root">
+      <main class="mobile-connect">
+        <form id="mobile-connect-form">
+          <img src="./assets/icons/logo.svg" width="40" height="40" alt="" />
+          <h1>CC Switch</h1>
+          <p>连接到主机，管理你的编程工具。</p>
+          <label for="mobile-token">连接令牌</label>
+          <input id="mobile-token" type="password" autocomplete="off" autocapitalize="off" required />
+          <button type="submit">连接</button>
+          <p id="mobile-connect-error" role="alert" hidden></p>
+        </form>
+      </main>
+    </div>
+    <script type="module" src="./mobile.ts"></script>
+  </body>
+</html>

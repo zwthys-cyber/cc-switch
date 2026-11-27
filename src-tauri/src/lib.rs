@@ -41,6 +41,7 @@ pub mod live;
 mod macos_tray_window;
 mod mcode_config;
 mod mcp;
+mod mobile_workspace;
 pub mod mode;
 mod model_capabilities;
 mod omp_config;
@@ -471,7 +472,8 @@ pub fn run() {
     // 设置 panic hook，在应用崩溃时记录日志到 <app_config_dir>/crash.log（默认 ~/.cc-switch/crash.log）
     panic_hook::setup_panic_hook();
 
-    let mut builder = tauri::Builder::default();
+    let mut builder =
+        tauri::Builder::default().channel_interceptor(mobile_workspace::capture_channel);
 
     // WebView settings are per-view: apply this to initial and recreated windows,
     // including the lightweight tray panel (#9216), before they are shown.
@@ -1573,8 +1575,7 @@ pub fn run() {
                     }
                 }
             }
-
-
+            mobile_workspace::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

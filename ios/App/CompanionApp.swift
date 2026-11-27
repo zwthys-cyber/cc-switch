@@ -32,6 +32,9 @@ struct ConnectionScreen: View {
                 }
             } else {
                 Form {
+                    Section {
+                        NavigationLink("桌面工作台") { WorkspaceConnectionScreen() }
+                    }
                     Section("主机连接") {
                         TextField("https://主机地址", text: $address)
                             .textContentType(.URL)
