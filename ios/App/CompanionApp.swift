@@ -7,11 +7,13 @@ struct CompanionApp: App {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--ui-test") {
                 ProviderScreen(service: PreviewService())
+            } else if ProcessInfo.processInfo.arguments.contains("--native-ui-test") {
+                NativeWorkspace(service: PreviewService(), host: "example.test", history: nil, onManage: {})
             } else {
-                NavigationStack { WorkspaceConnectionScreen() }
+                WorkspaceConnectionScreen()
             }
             #else
-            NavigationStack { WorkspaceConnectionScreen() }
+            WorkspaceConnectionScreen()
             #endif
         }
     }
@@ -164,7 +166,7 @@ struct ProviderScreen: View {
 
 #if DEBUG
 @MainActor
-private final class PreviewService: ProviderService {
+private final class PreviewService: NativeWorkspaceService {
     private var currentID = "first"
 
     func providers(for tool: CodingTool, activating id: String?) async throws -> [Provider] {
@@ -175,6 +177,27 @@ private final class PreviewService: ProviderService {
             Provider(id: "first", name: "Provider A", isCurrent: currentID == "first"),
             Provider(id: "second", name: "Provider B", isCurrent: currentID == "second")
         ]
+    }
+
+    func models() async throws -> [WorkspaceModel] {
+        [WorkspaceModel(id: "gpt-6.2-sol", name: "6.2 Sol")]
+    }
+
+    func reply(to messages: [WorkspaceMessage], model: String, append: (String) -> Void) async throws {
+        append("模拟回复")
+    }
+
+    func sessions() async throws -> [WorkspaceSession] {
+        [WorkspaceSession(providerId: "codex", sessionId: "1", title: "测试会话", summary: nil,
+                          projectDir: "/test", lastActiveAt: 0, sourcePath: "/test/session")]
+    }
+
+    func transcript(for session: WorkspaceSession) async throws -> [WorkspaceTranscriptMessage] {
+        [.init(role: "assistant", content: "主机会话正文", blocks: nil)]
+    }
+
+    func usage() async throws -> WorkspaceUsage {
+        WorkspaceUsage(totalRequests: 7, totalCost: "0.42", totalInputTokens: 25, totalOutputTokens: 49)
     }
 }
 #endif

@@ -1,5 +1,4 @@
 import SwiftUI
-import WebKit
 
 struct WorkspaceConnectionScreen: View {
     @AppStorage("workspaceAddress") private var address = ""
@@ -7,9 +6,8 @@ struct WorkspaceConnectionScreen: View {
     @State private var token = ""
     @State private var savedToken = false
     @State private var remember = true
-    @State private var connection: WorkspaceConnection?
+    @State private var connection: ConnectedWorkspace?
     @State private var errorMessage: String?
-    @State private var webError: String?
     @State private var isConnecting = false
     @State private var didAttemptReconnect = false
     @State private var forgetConfirmation = false
@@ -17,24 +15,16 @@ struct WorkspaceConnectionScreen: View {
     var body: some View {
         Group {
             if let connection {
-                WorkspaceWebView(connection: connection, onManage: returnToConnections) { webError = $0 }
-                    .ignoresSafeArea(.container, edges: .bottom)
-                    .overlay {
-                        if let webError {
-                            VStack(spacing: 12) {
-                                ContentUnavailableView("无法打开工作台", systemImage: "network.slash", description: Text(webError))
-                                Button("返回连接设置", action: returnToConnections)
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Color(uiColor: .systemBackground))
-                        }
-                    }
+                NativeWorkspace(
+                    service: connection.api,
+                    host: connection.host,
+                    history: connection.history,
+                    onManage: returnToConnections
+                )
             } else {
-                setup
+                NavigationStack { setup }
             }
         }
-        .toolbar(connection == nil ? .visible : .hidden, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
         .task {
             guard !didAttemptReconnect else { return }
             didAttemptReconnect = true
@@ -164,7 +154,6 @@ struct WorkspaceConnectionScreen: View {
     private func returnToConnections() {
         connection = nil
         token = ""
-        webError = nil
         updateSavedToken()
     }
 
@@ -184,7 +173,6 @@ struct WorkspaceConnectionScreen: View {
 
         isConnecting = true
         errorMessage = nil
-        webError = nil
         defer { isConnecting = false }
         do {
             try await candidate.verify()
@@ -197,200 +185,21 @@ struct WorkspaceConnectionScreen: View {
             updateSavedToken()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
-                connection = candidate
+                connection = ConnectedWorkspace(
+                    api: NativeWorkspaceAPI(connection: candidate),
+                    host: candidate.hostLabel,
+                    history: WorkspaceChatHistory(origin: candidate.url)
+                )
             }
         } catch {
             errorMessage = error.localizedDescription
             UINotificationFeedbackGenerator().notificationOccurred(.error)
         }
     }
-}
 
-private struct WorkspaceWebView: UIViewRepresentable {
-    let connection: WorkspaceConnection
-    let onManage: () -> Void
-    let onError: (String) -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(origin: connection.url, onManage: onManage, onError: onError)
-    }
-
-    func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        let controller = configuration.userContentController
-        controller.add(context.coordinator, name: "ccSwitchWorkspace")
-        if let text = try? JSONEncoder().encode([connection.url.absoluteString, connection.token]),
-           let pair = String(data: text, encoding: .utf8) {
-            controller.addUserScript(WKUserScript(
-                source: """
-                (() => {
-                  const [address, token] = \(pair);
-                  if (location.origin === new URL(address).origin) {
-                    Object.defineProperty(window, "__ccSwitchNativeToken", { configurable: true, value: token });
-                  }
-                })();
-                """,
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: true
-            ))
-        }
-        let view = WKWebView(frame: .zero, configuration: configuration)
-        view.navigationDelegate = context.coordinator
-        view.uiDelegate = context.coordinator
-        view.scrollView.contentInsetAdjustmentBehavior = .never
-        view.load(URLRequest(url: connection.url))
-        return view
-    }
-
-    func updateUIView(_ view: WKWebView, context: Context) {}
-
-    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
-        view.configuration.userContentController.removeScriptMessageHandler(forName: "ccSwitchWorkspace")
-        view.stopLoading()
-    }
-
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
-        private let origin: URL
-        private let onManage: () -> Void
-        private let onError: (String) -> Void
-        private weak var webView: WKWebView?
-        private var destinations: [ObjectIdentifier: URL] = [:]
-
-        init(origin: URL, onManage: @escaping () -> Void, onError: @escaping (String) -> Void) {
-            self.origin = origin
-            self.onManage = onManage
-            self.onError = onError
-        }
-
-        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.frameInfo.isMainFrame,
-                  let url = message.frameInfo.request.url, sameOrigin(url),
-                  let action = message.body as? String else { return }
-            switch action {
-            case "manage": onManage()
-            case "send": UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-            case "complete": UINotificationFeedbackGenerator().notificationOccurred(.success)
-            case "error": UINotificationFeedbackGenerator().notificationOccurred(.error)
-            default: break
-            }
-        }
-
-        private func sameOrigin(_ url: URL) -> Bool {
-            url.scheme == "https" && url.host == origin.host
-                && (url.port ?? 443) == (origin.port ?? 443)
-        }
-
-        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            guard let url = navigationAction.request.url else {
-                decisionHandler(.cancel)
-                return
-            }
-            let blobOrigin = url.scheme == "blob" ? URL(string: String(url.absoluteString.dropFirst(5))) : nil
-            if navigationAction.shouldPerformDownload && (sameOrigin(url) || blobOrigin.map(sameOrigin) == true) {
-                decisionHandler(.download)
-            } else if sameOrigin(url) {
-                decisionHandler(.allow)
-            } else {
-                if navigationAction.navigationType == .linkActivated { openExternally(url) }
-                decisionHandler(.cancel)
-            }
-        }
-
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            if (error as NSError).code != NSURLErrorCancelled { onError(error.localizedDescription) }
-        }
-
-        func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-            self.webView = webView
-            download.delegate = self
-        }
-
-        func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
-                      suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
-            let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-            do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let filename = URL(fileURLWithPath: suggestedFilename).lastPathComponent
-                let destination = directory.appending(path: filename)
-                destinations[ObjectIdentifier(download)] = destination
-                completionHandler(destination)
-            } catch {
-                completionHandler(nil)
-            }
-        }
-
-        func downloadDidFinish(_ download: WKDownload) {
-            guard let file = destinations.removeValue(forKey: ObjectIdentifier(download)) else { return }
-            let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-            share.completionWithItemsHandler = { _, _, _, _ in
-                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
-            }
-            if !present(share) { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        }
-
-        func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-            if let file = destinations.removeValue(forKey: ObjectIdentifier(download)) {
-                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
-            }
-        }
-
-        func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
-                     decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-            let allowed = navigationResponse.response.url.map(sameOrigin) ?? false
-            decisionHandler(allowed ? .allow : .cancel)
-        }
-
-        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-                     for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            if let url = navigationAction.request.url { openExternally(url) }
-            return nil
-        }
-
-        private func openExternally(_ url: URL) {
-            guard ["https", "http", "mailto"].contains(url.scheme ?? "") else { return }
-            UIApplication.shared.open(url)
-        }
-
-        private func present(_ controller: UIViewController) -> Bool {
-            guard var presenter = webView?.window?.rootViewController else { return false }
-            while let presented = presenter.presentedViewController { presenter = presented }
-            presenter.present(controller, animated: true)
-            return true
-        }
-
-        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
-                     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
-            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "好", style: .default) { _ in completionHandler() })
-            self.webView = webView
-            if !present(alert) { completionHandler() }
-        }
-
-        func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
-                     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
-            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(false) })
-            alert.addAction(UIAlertAction(title: "确认", style: .default) { _ in completionHandler(true) })
-            self.webView = webView
-            if !present(alert) { completionHandler(false) }
-        }
-
-        func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
-                     defaultText: String?, initiatedByFrame frame: WKFrameInfo,
-                     completionHandler: @escaping (String?) -> Void) {
-            let alert = UIAlertController(title: prompt, message: nil, preferredStyle: .alert)
-            alert.addTextField { field in
-                field.text = defaultText
-                field.autocorrectionType = .no
-                field.autocapitalizationType = .none
-            }
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(nil) })
-            alert.addAction(UIAlertAction(title: "确认", style: .default) { [weak alert] _ in
-                completionHandler(alert?.textFields?.first?.text)
-            })
-            self.webView = webView
-            if !present(alert) { completionHandler(nil) }
-        }
+    private struct ConnectedWorkspace {
+        let api: NativeWorkspaceAPI
+        let host: String
+        let history: WorkspaceChatHistory
     }
 }

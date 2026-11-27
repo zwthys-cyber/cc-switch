@@ -1,0 +1,226 @@
+import Foundation
+
+@MainActor
+protocol NativeWorkspaceService: ProviderService {
+    func models() async throws -> [WorkspaceModel]
+    func reply(to messages: [WorkspaceMessage], model: String, append: (String) -> Void) async throws
+    func sessions() async throws -> [WorkspaceSession]
+    func transcript(for session: WorkspaceSession) async throws -> [WorkspaceTranscriptMessage]
+    func usage() async throws -> WorkspaceUsage
+}
+
+struct WorkspaceModel: Decodable, Identifiable {
+    let id: String
+    let name: String?
+
+    var title: String {
+        guard let name, !name.isEmpty else { return id }
+        return name
+    }
+}
+
+struct WorkspaceMessage: Codable, Identifiable {
+    enum Role: String, Codable { case user, assistant }
+
+    let id: UUID
+    let role: Role
+    var text: String
+
+    init(role: Role, text: String) {
+        id = UUID()
+        self.role = role
+        self.text = text
+    }
+}
+
+struct WorkspaceSession: Decodable, Identifiable {
+    let providerId: String
+    let sessionId: String
+    let title: String?
+    let summary: String?
+    let projectDir: String?
+    let lastActiveAt: Int64?
+    let sourcePath: String?
+
+    var id: String { [providerId, sessionId, sourcePath ?? ""].joined(separator: "/") }
+    var label: String { title ?? summary ?? sessionId }
+}
+
+struct WorkspaceTranscriptMessage: Decodable {
+    struct Block: Decodable {
+        let type: String
+        let text: String?
+        let title: String?
+        let rawName: String?
+
+        var label: String {
+            if let text, !text.isEmpty { return text }
+            if let title, !title.isEmpty { return title }
+            if let rawName, !rawName.isEmpty { return rawName }
+            return type
+        }
+    }
+
+    let role: String
+    let content: String?
+    let blocks: [Block]?
+
+    var text: String {
+        if let blocks, !blocks.isEmpty { return blocks.map(\.label).joined(separator: "\n\n") }
+        return content ?? ""
+    }
+}
+
+struct WorkspaceUsage: Decodable {
+    let totalRequests: Int
+    let totalCost: String
+    let totalInputTokens: Int
+    let totalOutputTokens: Int
+}
+
+enum NativeWorkspaceError: LocalizedError {
+    case unauthorized, codexAccountRequired, hostBusy, invalidResponse, commandFailed, invalidChat, interrupted
+
+    var errorDescription: String? {
+        switch self {
+        case .unauthorized: "连接令牌已失效，请返回连接设置。"
+        case .codexAccountRequired: "请先在主机的授权中心登录 Codex 账号。"
+        case .hostBusy: "主机繁忙，请稍后重试。"
+        case .invalidResponse: "主机响应异常，请重试。"
+        case .commandFailed: "主机未能完成操作，请重试。"
+        case .invalidChat: "消息太长或会话超出限制，请缩短消息或开始新对话。"
+        case .interrupted: "回复已中断，可以重试。"
+        }
+    }
+}
+
+@MainActor
+final class NativeWorkspaceAPI: NativeWorkspaceService {
+    private let connection: WorkspaceConnection
+    private let session: URLSession
+
+    init(connection: WorkspaceConnection) {
+        self.connection = connection
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 95
+        configuration.timeoutIntervalForResource = 185
+        session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
+    }
+
+    deinit { session.invalidateAndCancel() }
+
+    func providers(for tool: CodingTool, activating id: String?) async throws -> [Provider] {
+        let args = ["app": tool.rawValue]
+        if let id {
+            let _: SwitchResult = try await invoke("switch_provider", args: ["app": tool.rawValue, "id": id])
+        }
+        async let names: [String: ProviderName] = invoke("get_providers", args: args)
+        async let current: String = invoke("get_current_provider", args: args)
+        let (items, active) = try await (names, current)
+        return items.map { id, provider in
+            Provider(id: id, name: provider.name, isCurrent: id == active)
+        }.sorted {
+            if $0.isCurrent != $1.isCurrent { return $0.isCurrent }
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+    }
+
+    func models() async throws -> [WorkspaceModel] {
+        try await invoke("get_codex_oauth_models")
+    }
+
+    func sessions() async throws -> [WorkspaceSession] {
+        try await invoke("list_sessions")
+    }
+
+    func transcript(for session: WorkspaceSession) async throws -> [WorkspaceTranscriptMessage] {
+        guard let path = session.sourcePath else { throw NativeWorkspaceError.invalidResponse }
+        return try await invoke("get_session_messages", args: ["providerId": session.providerId, "sourcePath": path])
+    }
+
+    func usage() async throws -> WorkspaceUsage {
+        try await invoke("get_usage_summary")
+    }
+
+    func reply(to messages: [WorkspaceMessage], model: String, append: (String) -> Void) async throws {
+        struct ChatRequest: Encodable {
+            struct Message: Encodable {
+                let role: WorkspaceMessage.Role
+                let text: String
+            }
+
+            let model: String
+            let messages: [Message]
+        }
+        let body = ChatRequest(model: model, messages: messages.map { .init(role: $0.role, text: $0.text) })
+        var request = try makeRequest("chat", body: JSONEncoder().encode(body))
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        let (stream, response) = try await session.bytes(for: request)
+        guard let exchange = response as? HTTPURLResponse else { throw NativeWorkspaceError.invalidResponse }
+        switch exchange.statusCode {
+        case 400: throw NativeWorkspaceError.invalidChat
+        case 412: throw NativeWorkspaceError.codexAccountRequired
+        default: try check(response)
+        }
+
+        var event = ""
+        var data = ""
+        for try await line in stream.lines {
+            try Task.checkCancellation()
+            if line.isEmpty {
+                switch event {
+                case "delta":
+                    append(try JSONDecoder().decode(String.self, from: Data(data.utf8)))
+                case "done": return
+                case "error": throw NativeWorkspaceError.interrupted
+                default: break
+                }
+                event = ""
+                data = ""
+            } else if line.hasPrefix("event:") {
+                event = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("data:") {
+                let value = line.dropFirst(5)
+                if !data.isEmpty { data += "\n" }
+                data += value.first == " " ? String(value.dropFirst()) : String(value)
+            }
+        }
+        throw NativeWorkspaceError.interrupted
+    }
+
+    func invoke<Value: Decodable>(_ command: String, args: [String: Any] = [:]) async throws -> Value {
+        let body = try JSONSerialization.data(withJSONObject: ["command": command, "args": args])
+        let request = try makeRequest("invoke", body: body)
+        let (data, response) = try await session.data(for: request)
+        try check(response)
+        return try JSONDecoder().decode(Reply<Value>.self, from: data).value
+    }
+
+    private func makeRequest(_ path: String, body: Data) throws -> URLRequest {
+        guard connection.hasValidToken else { throw NativeWorkspaceError.unauthorized }
+        let endpoint = connection.url.appendingPathComponent("mobile-api").appendingPathComponent(path)
+        var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(connection.token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        return request
+    }
+
+    private func check(_ response: URLResponse) throws {
+        switch (response as? HTTPURLResponse)?.statusCode {
+        case 200: return
+        case 401, 403: throw NativeWorkspaceError.unauthorized
+        case 422: throw NativeWorkspaceError.commandFailed
+        case 429: throw NativeWorkspaceError.hostBusy
+        default: throw NativeWorkspaceError.invalidResponse
+        }
+    }
+
+    private struct Reply<Value: Decodable>: Decodable { let value: Value }
+    private struct ProviderName: Decodable { let name: String }
+    private struct SwitchResult: Decodable {}
+}

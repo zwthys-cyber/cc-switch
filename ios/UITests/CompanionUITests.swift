@@ -22,4 +22,28 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Provider B"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Provider A"].exists)
     }
+
+    func testNativeWorkspaceChatAndHostViews() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-ui-test"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["对话"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["对话"].tap()
+        let input = app.descendants(matching: .any).matching(identifier: "native-chat-input").firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
+        input.tap()
+        input.typeText("Hello")
+        app.buttons["发送消息"].tap()
+        XCTAssertTrue(app.staticTexts["Codex：模拟回复"].waitForExistence(timeout: 10))
+
+        app.tabBars.buttons["会话"].tap()
+        let session = app.staticTexts["测试会话"]
+        XCTAssertTrue(session.waitForExistence(timeout: 10))
+        session.tap()
+        XCTAssertTrue(app.staticTexts["主机会话正文"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["用量"].tap()
+        XCTAssertTrue(app.staticTexts["累计用量"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["更多"].tap()
+        XCTAssertTrue(app.buttons["连接设置"].waitForExistence(timeout: 10))
+    }
 }
