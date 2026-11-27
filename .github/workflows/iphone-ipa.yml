@@ -1,0 +1,74 @@
+name: Package iPhone IPA
+
+on:
+  push:
+    branches: [iphone-companion]
+    paths: [.github/workflows/iphone-ipa.yml]
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Successful iPhone workflow run containing the unsigned device app
+        required: true
+        default: "46051058723"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Download the iPhone device build
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run || '46051058723' }}
+          name: cc-switch-iphone-unsigned
+          path: source
+
+      - name: Package and verify the IPA
+        shell: bash
+        run: |
+          mkdir -p package/Payload
+          unzip -q source/CCSwitchCompanion-iphone-unsigned.zip 'CCSwitchCompanion.app/*' -d package/Payload
+          (
+            cd package
+            zip -qrXy ../CCSwitchCompanion.ipa Payload
+          )
+          python3 - <<'PY'
+          import hashlib
+          import plistlib
+          import stat
+          import struct
+          import zipfile
+          from pathlib import Path
+
+          bundle = "Payload/CCSwitchCompanion.app/"
+          ipa = Path("CCSwitchCompanion.ipa")
+          with zipfile.ZipFile(ipa) as archive:
+              assert archive.testzip() is None
+              assert all(name == "Payload/" or name.startswith(bundle) for name in archive.namelist())
+              info = plistlib.loads(archive.read(bundle + "Info.plist"))
+              assert info["CFBundleSupportedPlatforms"] == ["iPhoneOS"], info
+              assert info["MinimumOSVersion"] == "17.0", info["MinimumOSVersion"]
+              assert info["CFBundleIdentifier"] == "io.ccswitch.community.companion"
+              executable = bundle + info["CFBundleExecutable"]
+              mode = archive.getinfo(executable).external_attr >> 16
+              assert mode & stat.S_IXUSR, "The iPhone executable must retain its executable bit"
+              magic, cpu = struct.unpack_from("<II", archive.read(executable))
+              assert (magic, cpu) == (0xFEEDFACF, 0x0100000C), "Expected an arm64 Mach-O"
+              assert bundle + "embedded.mobileprovision" not in archive.namelist()
+              assert bundle + "_CodeSignature/CodeResources" not in archive.namelist()
+
+          print(f"Verified {ipa.name} for iPhoneOS arm64, minimum iOS {info['MinimumOSVersion']}")
+          print(f"SHA-256: {hashlib.sha256(ipa.read_bytes()).hexdigest()}")
+          PY
+
+      - name: Upload the IPA as a single file
+        uses: actions/upload-artifact@v7
+        with:
+          path: CCSwitchCompanion.ipa
+          archive: false
+          if-no-files-found: error
