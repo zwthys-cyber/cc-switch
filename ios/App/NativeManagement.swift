@@ -100,20 +100,23 @@ private struct WorkspaceIntegrations: View {
     @State private var updating = false
     @State private var editingMCP: WorkspaceMCPDraft?
     @State private var removingMCP: Entry?
+    @State private var removingSkill: Entry?
     @State private var importingSkills = false
+    @State private var skillMessage: String?
 
     var body: some View {
         List {
-            Section {
-                if kind == .mcp {
+            if kind == .mcp {
+                Section {
                     Button("添加 MCP 服务器", systemImage: "plus") { editingMCP = .new }
                     Button("从主机应用导入", systemImage: "arrow.down.doc") { Task { await importMCP() } }
-                } else {
-                    Button("从 ZIP 安装", systemImage: "doc.zipper") { importingSkills = true }
                 }
+                .disabled(updating)
+            } else {
+                skillManagement
             }
-            .disabled(updating)
             if let error { WorkspaceLoadError(message: error, retry: load) }
+            if let skillMessage { Text(skillMessage).font(.footnote).foregroundStyle(.secondary) }
             if let entries {
                 if entries.isEmpty, error == nil {
                     ContentUnavailableView("暂无\(kind.title)", systemImage: "tray")
@@ -135,6 +138,8 @@ private struct WorkspaceIntegrations: View {
                                 .disabled(updating)
                             Button("删除服务器", role: .destructive) { removingMCP = item }
                                 .disabled(updating)
+                        } else {
+                            Button("卸载 Skill", role: .destructive) { removingSkill = item }.disabled(updating)
                         }
                     }
                 }
@@ -160,6 +165,36 @@ private struct WorkspaceIntegrations: View {
         } message: { item in
             Text("主机将移除「\(item.name)」及其应用配置。")
         }
+        .alert("卸载 Skill？", isPresented: Binding(
+            get: { removingSkill != nil }, set: { if !$0 { removingSkill = nil } }
+        ), presenting: removingSkill) { item in
+            Button("卸载", role: .destructive) { Task { await uninstall(item) } }
+            Button("取消", role: .cancel) {}
+        } message: { item in
+            Text("从主机及其受管应用卸载「\(item.name)」。")
+        }
+    }
+
+    private var skillManagement: some View {
+        Section("安装与维护") {
+            NavigationLink {
+                WorkspaceSkillDiscovery(api: api, repository: nil, onInstalled: load)
+            } label: { Label("发现 Skills", systemImage: "magnifyingglass") }
+            NavigationLink {
+                WorkspaceSkillRepositories(api: api, onInstalled: load)
+            } label: { Label("管理仓库", systemImage: "shippingbox") }
+            NavigationLink {
+                WorkspaceSkillLocalImport(api: api, onChanged: load)
+            } label: { Label("从主机应用导入", systemImage: "arrow.down.doc") }
+            Button("从 ZIP 安装", systemImage: "doc.zipper") { importingSkills = true }
+            NavigationLink {
+                WorkspaceSkillUpdates(api: api, onChanged: load)
+            } label: { Label("检查更新", systemImage: "arrow.clockwise") }
+            NavigationLink {
+                WorkspaceSkillBackups(api: api, onChanged: load)
+            } label: { Label("备份与恢复", systemImage: "archivebox") }
+        }
+        .disabled(updating)
     }
 
     private func load() async {
@@ -196,6 +231,28 @@ private struct WorkspaceIntegrations: View {
                 let _: Bool = try await api.invoke("toggle_skill_app", args: payload)
             }
             await load()
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+
+    private func uninstall(_ entry: Entry) async {
+        struct Receipt: Decodable {
+            let backupPath: String?
+            let piCleanupIncomplete: Bool?
+        }
+        guard !updating else { return }
+        updating = true
+        skillMessage = nil
+        defer { updating = false }
+        do {
+            let receipt: Receipt = try await api.invoke("uninstall_skill_unified", args: ["id": entry.id])
+            await load()
+            if receipt.piCleanupIncomplete == true {
+                skillMessage = "已卸载「\(entry.name)」，Pi 的部分文件仍需在主机清理。"
+            } else {
+                skillMessage = receipt.backupPath == nil ? "已卸载「\(entry.name)」。" : "已卸载「\(entry.name)」并生成备份。"
+            }
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }

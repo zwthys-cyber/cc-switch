@@ -14,7 +14,9 @@ iOS 17 及以上。`iphone-native` 是 SwiftUI 原生移植分支。iPhone 界�
 
 「用量」支持按应用和日期筛选，查看每日或每小时趋势、供应商和模型统计、分页请求明细。可以手动同步主机会话用量。
 
-「更多」提供 MCP 服务器编辑、Skill ZIP 安装、提示词、插件市场、项目快照、授权账号和 SQL 备份。Codex、GitHub Copilot 和 Grok 账号支持设备授权。「主机设置」提供 Codex 会话压缩以及 WebDAV 和 S3 同步。桌面功能的逐项移植在这个分支持续进行。
+「更多」可管理统一供应商，并同步到 Claude Code、Codex 和 Gemini CLI。「Skills」支持管理仓库和访问令牌、发现安装、从主机或 ZIP 导入、检查更新及恢复备份。
+
+「更多」也提供 MCP 服务器编辑、提示词、插件市场、项目快照、授权账号和 SQL 备份。Codex、GitHub Copilot 和 Grok 账号支持设备授权。「主机设置」提供 Codex 会话压缩以及 WebDAV 和 S3 同步。桌面功能的逐项移植在这个分支持续进行。
 
 ## 精简连接
 

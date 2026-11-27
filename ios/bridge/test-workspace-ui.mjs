@@ -90,6 +90,17 @@ assert.notEqual(await command("get_current_provider", { app: "codex" }), project
 assert.equal(await command("delete_universal_provider", { id: universal.id }), true);
 assert(!Object.hasOwn(await command("get_providers", { app: "codex" }), projected));
 
+const repoFixture = { host: "github.com", owner: "cc-switch-test", name: "native-fixture", branch: "main", enabled: false };
+const repoKey = { owner: repoFixture.owner, name: repoFixture.name };
+assert.equal(await command("add_skill_repo", { repo: repoFixture }), true);
+assert((await command("get_skill_repos")).some((repo) => repo.name === repoFixture.name && repo.enabled === false));
+assert.deepEqual(await command("discover_repo_skills", repoKey), { skills: [], failures: [] });
+assert.equal(await command("remove_skill_repo", repoKey), true);
+assert(!(await command("get_skill_repos")).some((repo) => repo.name === repoFixture.name));
+assert(Array.isArray((await command("get_skill_repo_tokens")).hosts));
+assert(Array.isArray(await command("get_skill_backups")));
+assert(Array.isArray(await command("scan_unmanaged_skills")));
+
 const settings = await command("get_settings");
 await command("save_settings", { settings: {
   ...settings, language: "en", firstRunNoticeConfirmed: true,
