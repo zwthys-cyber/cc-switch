@@ -1,0 +1,64 @@
+name: iPhone
+
+on:
+  push:
+    paths:
+      - ios/**
+      - .github/workflows/iphone.yml
+  pull_request:
+    paths:
+      - ios/**
+      - .github/workflows/iphone.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test the host bridge
+        run: python3 -m unittest discover -s ios/bridge
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Select an available iPhone simulator
+        id: simulator
+        shell: bash
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime, entries in reversed(list(devices.items())):
+              if ".iOS-" in runtime:
+                  for device in entries:
+                      if device["name"].startswith("iPhone") and device["isAvailable"]:
+                          print(device["udid"])
+                          sys.exit(0)
+          sys.exit("No iPhone simulator is available")')
+          echo "id=$device" >> "$GITHUB_OUTPUT"
+      - name: Build and run on the iPhone simulator
+        working-directory: ios
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.id }}
+        run: |
+          xcodebuild test -project CCSwitchCompanion.xcodeproj -scheme CCSwitchCompanion \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -derivedDataPath build -resultBundlePath build/Companion.xcresult \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+      - name: Upload simulator app and test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cc-switch-iphone-simulator
+          path: |
+            ios/build/Build/Products/Debug-iphonesimulator/CCSwitchCompanion.app
+            ios/build/Companion.xcresult
+          if-no-files-found: warn
