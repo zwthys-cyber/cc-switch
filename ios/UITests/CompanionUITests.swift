@@ -89,6 +89,8 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(model.waitForExistence(timeout: 15))
         model.tap()
         XCTAssertTrue(app.navigationBars["请求详情"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["202"].exists)
+        let status = app.descendants(matching: .any).matching(identifier: "usage-request-status").firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertEqual(status.value as? String, "202")
     }
 }

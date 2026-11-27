@@ -285,7 +285,11 @@ struct NativeUsageScreen: View {
                 LabeledContent("模型", value: item.model)
                 LabeledContent("供应商", value: item.providerName ?? toolName(item.appType))
                 LabeledContent("时间", value: item.date.formatted(date: .abbreviated, time: .standard))
-                LabeledContent("状态码", value: item.statusCode.formatted())
+                LabeledContent("状态码", value: String(item.statusCode))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("状态码")
+                    .accessibilityValue(String(item.statusCode))
+                    .accessibilityIdentifier("usage-request-status")
                 if let source = item.dataSource { LabeledContent("来源", value: source) }
                 if let message = item.errorMessage, !message.isEmpty { Text(verbatim: message).textSelection(.enabled) }
             }
