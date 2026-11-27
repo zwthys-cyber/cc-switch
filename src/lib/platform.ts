@@ -1,7 +1,10 @@
 import { isMobileWorkspace } from "./mobileWorkspace";
 
+const hostPlatform = () => isMobileWorkspace ? document.documentElement.dataset.mobileHost : undefined;
+
 // 轻量平台检测，避免在 SSR 或无 navigator 的环境报错
 export const isMac = (): boolean => {
+  if (isMobileWorkspace) return hostPlatform() === "macos";
   try {
     const ua = navigator.userAgent || "";
     const plat = (navigator.platform || "").toLowerCase();
@@ -12,6 +15,7 @@ export const isMac = (): boolean => {
 };
 
 export const isWindows = (): boolean => {
+  if (isMobileWorkspace) return hostPlatform() === "windows";
   try {
     const ua = navigator.userAgent || "";
     return /windows|win32|win64/i.test(ua);
@@ -21,6 +25,7 @@ export const isWindows = (): boolean => {
 };
 
 export const isLinux = (): boolean => {
+  if (isMobileWorkspace) return hostPlatform() === "linux";
   try {
     const ua = navigator.userAgent || "";
     // WebKitGTK/Chromium 在 Linux/Wayland/X11 下 UA 通常包含 Linux 或 X11

@@ -8,10 +8,10 @@ struct CompanionApp: App {
             if ProcessInfo.processInfo.arguments.contains("--ui-test") {
                 ProviderScreen(service: PreviewService())
             } else {
-                ConnectionScreen()
+                NavigationStack { WorkspaceConnectionScreen() }
             }
             #else
-            ConnectionScreen()
+            NavigationStack { WorkspaceConnectionScreen() }
             #endif
         }
     }
@@ -24,7 +24,7 @@ struct ConnectionScreen: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        NavigationStack {
+        Group {
             if let service {
                 ProviderScreen(service: service) {
                     self.service = nil
@@ -32,9 +32,6 @@ struct ConnectionScreen: View {
                 }
             } else {
                 Form {
-                    Section {
-                        NavigationLink("桌面工作台") { WorkspaceConnectionScreen() }
-                    }
                     Section("主机连接") {
                         TextField("https://主机地址", text: $address)
                             .textContentType(.URL)

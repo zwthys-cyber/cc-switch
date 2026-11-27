@@ -31,6 +31,7 @@ import { initializeWindowActivity } from "@/lib/windowActivity";
 import { initializeInputModality } from "@/lib/inputModality";
 import { initializeInterfacePrefs } from "@/lib/interfacePrefs";
 import { disableContextMenu } from "@/lib/disableContextMenu";
+import { isMobileWorkspace } from "@/lib/mobileWorkspace";
 
 installGlobalErrorHandlers();
 disableContextMenu();
@@ -40,7 +41,7 @@ try {
   const ua = navigator.userAgent || "";
   const plat = (navigator.platform || "").toLowerCase();
   const isMac = /mac/i.test(ua) || plat.includes("mac");
-  if (isMac) {
+  if (isMac && !isMobileWorkspace) {
     document.body.classList.add("is-mac");
   }
 } catch {

@@ -18,6 +18,14 @@ const invoke = (command, args = {}, auth = headers) =>
     body: JSON.stringify({ command, args }),
   });
 
+async function command(name, args) {
+  const response = await invoke(name, args);
+  const result = await response.json();
+  assert.equal(response.status, 200, `${name}: ${JSON.stringify(result)}`);
+  assert(Object.hasOwn(result, "value"), name);
+  return result.value;
+}
+
 await mkdir("workspace-screenshots", { recursive: true });
 for (let attempts = 0; ; attempts++) {
   try {
@@ -35,8 +43,7 @@ assert.equal(
 );
 assert.equal((await invoke("plugin:process|exit")).status, 400);
 
-for (const [command, args] of [
-  ["get_settings", {}],
+for (const [name, args] of [
   ["get_providers", { app: "codex" }],
   ["get_mcp_servers", {}],
   ["get_installed_skills", {}],
@@ -44,11 +51,26 @@ for (const [command, args] of [
   ["list_sessions", {}],
   ["list_profiles", {}],
 ]) {
-  const response = await invoke(command, args);
-  const result = await response.json();
-  assert.equal(response.status, 200, `${command}: ${JSON.stringify(result)}`);
-  assert(Object.hasOwn(result, "value"), command);
+  await command(name, args);
 }
+
+const settings = await command("get_settings");
+await command("save_settings", { settings: {
+  ...settings, language: "en", firstRunNoticeConfirmed: true,
+  newLayoutNoticeConfirmed: true, whatsNewSeenVersion: "4.0.44",
+} });
+await command("add_provider", {
+  app: "claude", addToLive: false,
+  provider: {
+    id: "iphone-test", name: "iPhone Test",
+    settingsConfig: { env: { ANTHROPIC_BASE_URL: "https://example.invalid", ANTHROPIC_AUTH_TOKEN: "sample" } },
+  },
+});
+await command("switch_provider", { app: "claude", id: "iphone-test" });
+assert.equal(await command("get_current_provider", { app: "claude" }), "iphone-test");
+const exported = await fetch(`${base}/mobile-api/files/config`, { headers });
+assert.equal(exported.status, 200);
+assert.match(await exported.text(), /iphone-test/);
 
 const browser = await chromium.launch({ channel: "chrome" });
 try {
@@ -62,9 +84,16 @@ try {
   await tabs.getByRole("button", { name: /usage|用量/i }).click();
   await tabs.getByRole("button", { name: /usage|用量/i }).and(page.locator('[aria-current="page"]')).waitFor();
   await tabs.getByRole("button", { name: /more|更多/i }).click();
-  await page.getByRole("dialog").waitFor();
+  const navigation = page.locator(".mobile-navigation-sheet");
+  await navigation.waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await page.screenshot({ path: "workspace-screenshots/navigation.png" });
+  for (const name of ["MCP", "Skills", "Prompts", "Plugins", "Accounts"]) {
+    await navigation.getByRole("button", { name, exact: true }).click();
+    await navigation.waitFor({ state: "hidden" });
+    await tabs.getByRole("button", { name: "More", exact: true }).click();
+    await navigation.waitFor();
+  }
 } finally {
   await browser.close();
 }

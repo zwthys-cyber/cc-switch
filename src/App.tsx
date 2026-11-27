@@ -289,7 +289,8 @@ function App() {
   useCopilotVscodeSyncNotifications(settingsData?.copilotVscode);
   // Windows 一律去掉系统标题栏，用页头里的应用内窗口按钮；Linux 由设置决定
   const useAppWindowControls =
-    isWindows() || (isLinux() && (settingsData?.useAppWindowControls ?? false));
+    !isMobileWorkspace &&
+    (isWindows() || (isLinux() && (settingsData?.useAppWindowControls ?? false)));
   const visibleApps = useMemo<VisibleApps>(
     () => ({
       ...DEFAULT_VISIBLE_APPS,
@@ -664,7 +665,7 @@ function App() {
 
   useEffect(() => {
     // settingsData 未加载时跳过，避免用 fallback false 覆盖 Rust 侧已设好的装饰状态
-    if (!settingsData) return;
+    if (!settingsData || isMobileWorkspace) return;
 
     const syncWindowDecorations = async () => {
       try {
@@ -1909,7 +1910,7 @@ function App() {
 
   return (
     <WindowControlsContext.Provider
-      value={!isMobileWorkspace && useAppWindowControls ? <WindowControls /> : null}
+      value={useAppWindowControls ? <WindowControls /> : null}
     >
       <div className="mobile-workspace-shell flex h-screen overflow-hidden bg-app text-fg-1 selection:bg-action/25">
         <Navigation

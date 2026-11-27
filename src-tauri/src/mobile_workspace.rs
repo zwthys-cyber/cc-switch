@@ -6,8 +6,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::{
-    extract::{DefaultBodyLimit, Path, Query, State},
+    body::{Body, Bytes},
+    extract::{DefaultBodyLimit, Path, Query, Request, State},
     http::{header, HeaderMap, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -85,6 +87,11 @@ struct EventCursor {
     after: Option<u64>,
 }
 
+#[derive(Deserialize)]
+struct ImportTarget {
+    app: Option<String>,
+}
+
 pub(crate) fn start(app: &AppHandle) {
     let Ok(token) = std::env::var("CC_SWITCH_MOBILE_TOKEN") else {
         return;
@@ -128,13 +135,18 @@ pub(crate) fn start(app: &AppHandle) {
             }
         });
     }
-    let routes = Router::new()
-        .route("/", get(index))
-        .route("/assets/*path", get(asset))
+    let api = Router::new()
         .route("/mobile-api/events", get(events))
         .route("/mobile-api/channels/:id", get(channel_messages))
         .route("/mobile-api/invoke", post(invoke))
+        .route("/mobile-api/files/:kind", post(import_file))
+        .route("/mobile-api/files/config", get(export_config))
         .layer(DefaultBodyLimit::max(8 * 1024 * 1024))
+        .route_layer(middleware::from_fn_with_state(state.clone(), authenticate));
+    let routes = Router::new()
+        .route("/", get(index))
+        .route("/assets/*path", get(asset))
+        .merge(api)
         .with_state(state);
     tauri::async_runtime::spawn(async move {
         let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
@@ -157,6 +169,13 @@ fn authorized(workspace: &Workspace, headers: &HeaderMap) -> bool {
     headers.get(header::AUTHORIZATION).is_some_and(|value| {
         bool::from(value.as_bytes().ct_eq(&workspace.authorization))
     })
+}
+
+async fn authenticate(State(workspace): State<Workspace>, request: Request, next: Next) -> Response {
+    if !authorized(&workspace, request.headers()) {
+        return refuse(StatusCode::UNAUTHORIZED, "authentication_required");
+    }
+    next.run(request).await
 }
 
 fn private_response(response: impl IntoResponse) -> Response {
@@ -197,11 +216,8 @@ fn embedded_asset(app: &AppHandle, path: String) -> Response {
 }
 
 async fn events(
-    State(workspace): State<Workspace>, headers: HeaderMap, Query(cursor): Query<EventCursor>,
+    State(workspace): State<Workspace>, Query(cursor): Query<EventCursor>,
 ) -> Response {
-    if !authorized(&workspace, &headers) {
-        return refuse(StatusCode::UNAUTHORIZED, "authentication_required");
-    }
     let Ok(queue) = workspace.events.lock() else {
         return refuse(StatusCode::SERVICE_UNAVAILABLE, "host_unavailable");
     };
@@ -209,15 +225,14 @@ async fn events(
         Some(after) => queue.events.iter().filter(|item| item.sequence > after).collect(),
         None => Vec::new(),
     };
-    private_response(Json(json!({ "sequence": queue.sequence, "events": items })))
+    private_response(Json(json!({
+        "sequence": queue.sequence, "events": items, "platform": std::env::consts::OS,
+    })))
 }
 
 async fn channel_messages(
-    State(workspace): State<Workspace>, headers: HeaderMap, Path(id): Path<u32>,
+    State(workspace): State<Workspace>, Path(id): Path<u32>,
 ) -> Response {
-    if !authorized(&workspace, &headers) {
-        return refuse(StatusCode::UNAUTHORIZED, "authentication_required");
-    }
     let registry = workspace.app.state::<ChannelRegistry>();
     let Ok(mut registry) = registry.lock() else {
         return refuse(StatusCode::SERVICE_UNAVAILABLE, "host_unavailable");
@@ -281,11 +296,58 @@ pub(crate) fn capture_channel(
 }
 
 async fn invoke(
-    State(workspace): State<Workspace>, headers: HeaderMap, Json(mut request): Json<Invocation>,
+    State(workspace): State<Workspace>, Json(request): Json<Invocation>,
 ) -> Response {
-    if !authorized(&workspace, &headers) {
-        return refuse(StatusCode::UNAUTHORIZED, "authentication_required");
+    invoke_command(workspace, request).await
+}
+
+async fn import_file(
+    State(workspace): State<Workspace>, Path(kind): Path<String>,
+    Query(target): Query<ImportTarget>, bytes: Bytes,
+) -> Response {
+    let (name, command) = match kind.as_str() {
+        "sql" => ("import.sql", "import_config_from_file"),
+        "zip" => ("import.zip", "install_skills_from_zip"),
+        _ => return refuse(StatusCode::NOT_FOUND, "unknown_file_type"),
+    };
+    if bytes.is_empty() {
+        return refuse(StatusCode::BAD_REQUEST, "empty_file");
     }
+    let Ok(directory) = tempfile::tempdir() else {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE, "host_unavailable");
+    };
+    let path = directory.path().join(name);
+    if tokio::fs::write(&path, bytes).await.is_err() {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE, "host_unavailable");
+    }
+    let args = if let Some(app) = target.app {
+        json!({ "filePath": path, "currentApp": app })
+    } else {
+        json!({ "filePath": path })
+    };
+    let response = invoke_command(workspace, Invocation { command: command.into(), args }).await;
+    drop(directory);
+    response
+}
+
+async fn export_config(State(workspace): State<Workspace>) -> Response {
+    let Ok(directory) = tempfile::tempdir() else {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE, "host_unavailable");
+    };
+    let path = directory.path().join("cc-switch.sql");
+    let reply = invoke_command(workspace, Invocation {
+        command: "export_config_to_file".into(), args: json!({ "filePath": path }),
+    }).await;
+    if !reply.status().is_success() {
+        return reply;
+    }
+    match tokio::fs::read(&path).await {
+        Ok(bytes) => private_response(([(header::CONTENT_TYPE, "application/octet-stream")], Body::from(bytes))),
+        Err(_) => refuse(StatusCode::SERVICE_UNAVAILABLE, "host_unavailable"),
+    }
+}
+
+async fn invoke_command(workspace: Workspace, mut request: Invocation) -> Response {
     if !allowed_command(&request.command) || !(request.args.is_object() || request.args.is_null()) {
         return refuse(StatusCode::BAD_REQUEST, "invalid_command");
     }

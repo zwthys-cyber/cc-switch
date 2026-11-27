@@ -5,12 +5,21 @@ struct WorkspaceConnectionScreen: View {
     @AppStorage("workspaceAddress") private var address = ""
     @State private var workspaceURL: URL?
     @State private var errorMessage: String?
+    @State private var webError: String?
 
     var body: some View {
         Group {
             if let workspaceURL {
-                WorkspaceWebView(url: workspaceURL)
+                WorkspaceWebView(url: workspaceURL) { webError = $0 }
                     .ignoresSafeArea(.container, edges: .bottom)
+                    .overlay {
+                        if let webError {
+                            ContentUnavailableView(
+                                "无法打开工作台", systemImage: "network.slash",
+                                description: Text(webError)
+                            )
+                        }
+                    }
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button("断开") { self.workspaceURL = nil }
@@ -22,6 +31,7 @@ struct WorkspaceConnectionScreen: View {
                         TextField("https://主机地址", text: $address)
                             .textContentType(.URL)
                             .keyboardType(.URL)
+                            .accessibilityIdentifier("workspace-address")
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .submitLabel(.go)
@@ -32,6 +42,9 @@ struct WorkspaceConnectionScreen: View {
                         if let errorMessage {
                             Text(errorMessage).foregroundStyle(.red)
                         }
+                    }
+                    Section {
+                        NavigationLink("仅切换供应商") { ConnectionScreen() }
                     }
                 }
             }
@@ -55,14 +68,16 @@ struct WorkspaceConnectionScreen: View {
         guard let url = components.url else { return }
         workspaceURL = url
         errorMessage = nil
+        webError = nil
     }
 }
 
 private struct WorkspaceWebView: UIViewRepresentable {
     let url: URL
+    let onError: (String) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(origin: url)
+        Coordinator(origin: url, onError: onError)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -78,9 +93,16 @@ private struct WorkspaceWebView: UIViewRepresentable {
 
     func updateUIView(_ view: WKWebView, context: Context) {}
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         private let origin: URL
-        init(origin: URL) { self.origin = origin }
+        private let onError: (String) -> Void
+        private weak var webView: WKWebView?
+        private var destinations: [ObjectIdentifier: URL] = [:]
+
+        init(origin: URL, onError: @escaping (String) -> Void) {
+            self.origin = origin
+            self.onError = onError
+        }
 
         private func sameOrigin(_ url: URL) -> Bool {
             url.scheme == "https" && url.host == origin.host
@@ -93,11 +115,52 @@ private struct WorkspaceWebView: UIViewRepresentable {
                 decisionHandler(.cancel)
                 return
             }
-            if sameOrigin(url) {
+            let blobOrigin = url.scheme == "blob" ? URL(string: String(url.absoluteString.dropFirst(5))) : nil
+            if navigationAction.shouldPerformDownload && (sameOrigin(url) || blobOrigin.map(sameOrigin) == true) {
+                decisionHandler(.download)
+            } else if sameOrigin(url) {
                 decisionHandler(.allow)
             } else {
                 if navigationAction.navigationType == .linkActivated { openExternally(url) }
                 decisionHandler(.cancel)
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { onError(error.localizedDescription) }
+        }
+
+        func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+            self.webView = webView
+            download.delegate = self
+        }
+
+        func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                      suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+            let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let filename = URL(fileURLWithPath: suggestedFilename).lastPathComponent
+                let destination = directory.appending(path: filename)
+                destinations[ObjectIdentifier(download)] = destination
+                completionHandler(destination)
+            } catch {
+                completionHandler(nil)
+            }
+        }
+
+        func downloadDidFinish(_ download: WKDownload) {
+            guard let file = destinations.removeValue(forKey: ObjectIdentifier(download)) else { return }
+            let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+            share.completionWithItemsHandler = { _, _, _, _ in
+                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            }
+            if !present(share) { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        }
+
+        func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+            if let file = destinations.removeValue(forKey: ObjectIdentifier(download)) {
+                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
             }
         }
 
@@ -114,14 +177,14 @@ private struct WorkspaceWebView: UIViewRepresentable {
         }
 
         private func openExternally(_ url: URL) {
-            guard ["https", "http"].contains(url.scheme ?? "") else { return }
+            guard ["https", "http", "mailto"].contains(url.scheme ?? "") else { return }
             UIApplication.shared.open(url)
         }
 
-        private func present(_ alert: UIAlertController, from view: WKWebView) -> Bool {
-            guard var presenter = view.window?.rootViewController else { return false }
+        private func present(_ controller: UIViewController) -> Bool {
+            guard var presenter = webView?.window?.rootViewController else { return false }
             while let presented = presenter.presentedViewController { presenter = presented }
-            presenter.present(alert, animated: true)
+            presenter.present(controller, animated: true)
             return true
         }
 
@@ -129,7 +192,8 @@ private struct WorkspaceWebView: UIViewRepresentable {
                      initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
             let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "好", style: .default) { _ in completionHandler() })
-            if !present(alert, from: webView) { completionHandler() }
+            self.webView = webView
+            if !present(alert) { completionHandler() }
         }
 
         func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
@@ -137,7 +201,25 @@ private struct WorkspaceWebView: UIViewRepresentable {
             let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(false) })
             alert.addAction(UIAlertAction(title: "确认", style: .default) { _ in completionHandler(true) })
-            if !present(alert, from: webView) { completionHandler(false) }
+            self.webView = webView
+            if !present(alert) { completionHandler(false) }
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+                     defaultText: String?, initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping (String?) -> Void) {
+            let alert = UIAlertController(title: prompt, message: nil, preferredStyle: .alert)
+            alert.addTextField { field in
+                field.text = defaultText
+                field.autocorrectionType = .no
+                field.autocapitalizationType = .none
+            }
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(nil) })
+            alert.addAction(UIAlertAction(title: "确认", style: .default) { [weak alert] _ in
+                completionHandler(alert?.textFields?.first?.text)
+            })
+            self.webView = webView
+            if !present(alert) { completionHandler(nil) }
         }
     }
 }

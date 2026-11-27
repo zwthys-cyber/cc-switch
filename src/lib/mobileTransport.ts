@@ -1,7 +1,7 @@
 type Callback = (payload: unknown) => void;
 type Args = Record<string, unknown>;
 type HostEvent = { sequence: number; event: string; payload: unknown };
-type EventBatch = { sequence: number; events: HostEvent[] };
+type EventBatch = { sequence: number; events: HostEvent[]; platform: string };
 type ChannelMessage = { index: number; message: unknown };
 type HostReply = {
   value?: unknown;
@@ -9,6 +9,34 @@ type HostReply = {
   channels?: Record<string, ChannelMessage[]>;
   background?: Record<string, number>;
 };
+
+function chooseFile(accept: string): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = accept;
+    input.hidden = true;
+    const finish = () => {
+      resolve(input.files?.[0] ?? null);
+      input.remove();
+    };
+    input.addEventListener("change", finish, { once: true });
+    input.addEventListener("cancel", finish, { once: true });
+    document.body.append(input);
+    input.click();
+  });
+}
+
+function download(file: Blob, fileName: string) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
 
 const request = (token: string, path: string, args?: Args) =>
   fetch(`/mobile-api/${path}`, {
@@ -30,7 +58,9 @@ export async function validateMobileConnection(token: string): Promise<number> {
   const response = await request(token, "events");
   if (response.status === 401) throw new Error("连接令牌不正确。");
   if (!response.ok) throw new Error("主机无法连接，请重试。");
-  return ((await response.json()) as EventBatch).sequence;
+  const settings = (await response.json()) as EventBatch;
+  document.documentElement.dataset.mobileHost = settings.platform;
+  return settings.sequence;
 }
 
 export function installMobileTransport(token: string, initialSequence: number) {
@@ -39,6 +69,7 @@ export function installMobileTransport(token: string, initialSequence: number) {
   let nextCallback = 1;
   let nextListener = 1;
   let sequence = initialSequence;
+  const chosenFiles = new Map<string, File>();
 
   const unregisterCallback = (id: number) => callbacks.delete(id);
   const runCallback = (id: number, payload: unknown) => {
@@ -151,9 +182,56 @@ export function installMobileTransport(token: string, initialSequence: number) {
       case "plugin:dialog|message":
         window.alert(String(args.message ?? ""));
         return null;
+      case "copy_text_to_clipboard":
+        await navigator.clipboard.writeText(String(args.text ?? ""));
+        return null;
+      case "pick_directory":
+        return window.prompt("输入主机上的目录路径", String(args.defaultPath ?? ""))?.trim() || null;
+      case "open_file_dialog":
+      case "open_zip_file_dialog": {
+        const kind = command === "open_file_dialog" ? "sql" : "zip";
+        const file = await chooseFile(kind === "sql" ? ".sql" : ".zip,.skill");
+        if (!file) return null;
+        if (file.size > 8 * 1024 * 1024) throw new Error("文件超过 8 MB。");
+        chosenFiles.set(kind, file);
+        return file.name;
+      }
+      case "import_config_from_file":
+      case "install_skills_from_zip": {
+        const kind = command === "import_config_from_file" ? "sql" : "zip";
+        const file = chosenFiles.get(kind);
+        if (!file || file.name !== args.filePath) throw new Error("请重新选择文件。");
+        const query = typeof args.currentApp === "string" ? `?app=${encodeURIComponent(args.currentApp)}` : "";
+        const response = await fetch(`/mobile-api/files/${kind}${query}`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: file,
+          redirect: "error",
+          credentials: "omit",
+          cache: "no-store",
+        });
+        const reply = (await response.json()) as HostReply;
+        if (!response.ok) throw reply.error ?? "导入失败。";
+        chosenFiles.delete(kind);
+        return reply.value;
+      }
+      case "save_file_dialog":
+        return String(args.defaultName ?? "cc-switch.sql");
+      case "export_config_to_file": {
+        const response = await request(token, "files/config");
+        if (!response.ok) throw new Error("主机未能导出配置。");
+        const filePath = String(args.filePath ?? "cc-switch.sql");
+        download(await response.blob(), filePath);
+        return { success: true, filePath };
+      }
+      case "export_session_markdown": {
+        const fileName = String(args.defaultName ?? "session.md");
+        download(new Blob([String(args.content ?? "")], { type: "text/markdown" }), fileName);
+        return fileName;
+      }
       case "open_external": {
         const url = new URL(String(args.url));
-        if (!["https:", "http:"].includes(url.protocol)) {
+        if (!["https:", "http:", "mailto:"].includes(url.protocol)) {
           throw new Error("此链接需要在主机上打开。");
         }
         window.open(url.href, "_blank", "noopener,noreferrer");
