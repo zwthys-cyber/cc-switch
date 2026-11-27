@@ -41,6 +41,8 @@ struct NativeProviders: View {
     @State private var selected: Entry?
     @State private var modeChange: Mode?
     @State private var editing: ProviderDraft?
+    @State private var choosingProvider = false
+    @State private var chosenDraft: ProviderDraft?
     @State private var search = ""
     @State private var updating = false
     @State private var error: String?
@@ -82,7 +84,7 @@ struct NativeProviders: View {
         .navigationTitle("供应商")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("添加供应商", systemImage: "plus") { editing = .new(app: tool.id) }
+                Button("添加供应商", systemImage: "plus") { choosingProvider = true }
                     .disabled(updating || loadedTool != tool)
             }
         }
@@ -107,6 +109,15 @@ struct NativeProviders: View {
         }
         .sheet(item: $editing) { draft in
             NativeProviderEditor(api: api, draft: draft, onSaved: load)
+        }
+        .sheet(isPresented: $choosingProvider, onDismiss: {
+            editing = chosenDraft
+            chosenDraft = nil
+        }) {
+            NativeProviderPresetPicker(tool: tool) { preset in
+                chosenDraft = .new(app: tool.id, preset: preset)
+                choosingProvider = false
+            }
         }
     }
 
@@ -231,10 +242,87 @@ struct NativeProviders: View {
     }
 }
 
+private struct ProviderPreset: Decodable {
+    let name: String
+    let websiteUrl: String
+    let category: String
+    let settings: String
+    let keyGroup: String
+    let keyField: String
+    let metadata: String
+
+    static func all(for tool: WorkspaceTool) -> [Self] {
+        guard let url = Bundle.main.url(forResource: "ProviderPresets", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let groups = try? JSONDecoder().decode([String: [Self]].self, from: data) else { return [] }
+        return (groups[tool.id] ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    var categoryName: String {
+        switch category {
+        case "cn_official": "模型厂商"
+        case "aggregator": "聚合服务"
+        case "third_party": "第三方"
+        case "local": "本地"
+        default: "自定义"
+        }
+    }
+}
+
+private struct NativeProviderPresetPicker: View {
+    let tool: WorkspaceTool
+    let select: (ProviderPreset?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var presets = [ProviderPreset]()
+    @State private var search = ""
+
+    private var results: [ProviderPreset] {
+        guard !search.isEmpty else { return presets }
+        return presets.filter { $0.name.localizedStandardContains(search) || $0.websiteUrl.localizedStandardContains(search) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button { select(nil) } label: {
+                        Label("自定义配置", systemImage: "slider.horizontal.3")
+                    }
+                }
+                if !presets.isEmpty {
+                    Section(tool.title + " 预设") {
+                        if results.isEmpty {
+                            ContentUnavailableView("找不到供应商", systemImage: "magnifyingglass")
+                        }
+                        ForEach(Array(results.enumerated()), id: \.offset) { _, preset in
+                            Button { select(preset) } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(preset.name).foregroundStyle(.primary)
+                                    Text(preset.categoryName).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("添加供应商")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $search, prompt: "搜索供应商")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+            }
+            .task { presets = ProviderPreset.all(for: tool) }
+        }
+    }
+}
+
 private struct ProviderDraft: Identifiable {
     let app: String
     let id: String
     let record: [String: Any]?
+    let preset: ProviderPreset?
     var name: String
     var notes: String
     var settings: String
@@ -249,17 +337,19 @@ private struct ProviderDraft: Identifiable {
                   notes: record["notes"] as? String ?? "", settings: String(decoding: json, as: UTF8.self))
     }
 
-    private init(app: String, id: String, record: [String: Any]?, name: String, notes: String, settings: String) {
+    private init(app: String, id: String, record: [String: Any]?, preset: ProviderPreset? = nil, name: String, notes: String, settings: String) {
         self.app = app
         self.id = id
         self.record = record
+        self.preset = preset
         self.name = name
         self.notes = notes
         self.settings = settings
     }
 
-    static func new(app: String) -> Self {
-        .init(app: app, id: UUID().uuidString.lowercased(), record: nil, name: "", notes: "", settings: "{\n\n}")
+    static func new(app: String, preset: ProviderPreset? = nil) -> Self {
+        .init(app: app, id: UUID().uuidString.lowercased(), record: nil, preset: preset,
+              name: preset?.name ?? "", notes: "", settings: preset?.settings ?? "{\n\n}")
     }
 }
 
@@ -271,6 +361,7 @@ private struct NativeProviderEditor: View {
     @State private var error: String?
     @State private var saving = false
     @State private var editingConfig = false
+    @State private var apiKey = ""
 
     var body: some View {
         NavigationStack {
@@ -279,8 +370,15 @@ private struct NativeProviderEditor: View {
                     TextField("名称", text: $draft.name)
                     TextField("备注", text: $draft.notes, axis: .vertical)
                 }
+                if draft.preset != nil {
+                    Section("凭据") {
+                        SecureField("API Key", text: $apiKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+                }
                 Section("应用配置") {
-                    if editingConfig || draft.record == nil {
+                    if editingConfig || (draft.record == nil && draft.preset == nil) {
                         TextEditor(text: $draft.settings)
                             .font(.system(.body, design: .monospaced))
                             .textInputAutocapitalization(.never)
@@ -299,7 +397,8 @@ private struct NativeProviderEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(saving) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { Task { await save() } }
-                        .disabled(saving || draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(saving || draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                  || (draft.preset != nil && apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 }
             }
             .interactiveDismissDisabled(saving)
@@ -308,7 +407,7 @@ private struct NativeProviderEditor: View {
 
     private func save() async {
         guard !saving else { return }
-        guard let configuration = (try? JSONSerialization.jsonObject(with: Data(draft.settings.utf8))) as? [String: Any] else {
+        guard var configuration = (try? JSONSerialization.jsonObject(with: Data(draft.settings.utf8))) as? [String: Any] else {
             error = "应用配置必须是 JSON 对象。"
             return
         }
@@ -332,9 +431,21 @@ private struct NativeProviderEditor: View {
                     "app": draft.app, "originalId": draft.id, "provider": latest,
                 ])
             } else {
-                let provider: [String: Any] = [
+                var provider: [String: Any] = [
                     "id": draft.id, "name": name, "notes": notes, "category": "custom", "settingsConfig": configuration,
                 ]
+                if let preset = draft.preset {
+                    let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !key.isEmpty else { return }
+                    var fields = configuration[preset.keyGroup] as? [String: Any] ?? [:]
+                    fields[preset.keyField] = key
+                    configuration[preset.keyGroup] = fields
+                    provider["settingsConfig"] = configuration
+                    provider["category"] = preset.category
+                    if let metadata = try JSONSerialization.jsonObject(with: Data(preset.metadata.utf8)) as? [String: Any] {
+                        provider.merge(metadata) { current, _ in current }
+                    }
+                }
                 let _: Bool = try await api.invoke("add_provider", args: [
                     "app": draft.app, "provider": provider, "addToLive": false,
                 ])

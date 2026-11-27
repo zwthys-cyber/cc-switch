@@ -196,6 +196,31 @@ private final class PreviewService: NativeWorkspaceService {
         [.init(role: "assistant", content: "主机会话正文", blocks: nil)]
     }
 
+    func supportsSessionContentSearch() async throws -> Bool { true }
+
+    func indexSessionContent() async throws {}
+
+    func searchSessionContent(_ query: String) async throws -> WorkspaceSessionSearch {
+        let hits: [WorkspaceSessionSearch.Hit] = "主机会话正文".contains(query) ? [
+            .init(providerId: "codex", sourcePath: "/test/session", snippets: [
+                .init(messageIndex: 0, text: "匹配：主机会话正文"),
+            ]),
+        ] : []
+        return .init(hits: hits, status: .init(running: false, processed: 1, total: 1))
+    }
+
+    func deleteSessions(_ sessions: [WorkspaceSession]) async throws -> Set<WorkspaceSession.Identity> {
+        Set(sessions.map(\.id))
+    }
+
+    func sessionContent(_ ref: WorkspaceContentRef, in session: WorkspaceSession, from offset: Int?) async throws -> WorkspaceContentPage {
+        .init(text: "模拟全文", nextOffset: nil)
+    }
+
+    func sessionImage(_ ref: WorkspaceImageRef, in session: WorkspaceSession) async throws -> Data {
+        throw NativeWorkspaceError.invalidResponse
+    }
+
     func usage() async throws -> WorkspaceUsage {
         WorkspaceUsage(totalRequests: 7, totalCost: "0.42", totalInputTokens: 25, totalOutputTokens: 49)
     }

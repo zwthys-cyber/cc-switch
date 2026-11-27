@@ -6,6 +6,12 @@ protocol NativeWorkspaceService: ProviderService {
     func reply(to messages: [WorkspaceMessage], model: String, append: (String) -> Void) async throws
     func sessions() async throws -> [WorkspaceSession]
     func transcript(for session: WorkspaceSession) async throws -> [WorkspaceTranscriptMessage]
+    func supportsSessionContentSearch() async throws -> Bool
+    func indexSessionContent() async throws
+    func searchSessionContent(_ query: String) async throws -> WorkspaceSessionSearch
+    func deleteSessions(_ sessions: [WorkspaceSession]) async throws -> Set<WorkspaceSession.Identity>
+    func sessionContent(_ ref: WorkspaceContentRef, in session: WorkspaceSession, from offset: Int?) async throws -> WorkspaceContentPage
+    func sessionImage(_ ref: WorkspaceImageRef, in session: WorkspaceSession) async throws -> Data
     func usage() async throws -> WorkspaceUsage
 }
 
@@ -34,6 +40,17 @@ struct WorkspaceMessage: Codable, Identifiable {
 }
 
 struct WorkspaceSession: Decodable, Identifiable {
+    struct Identity: Decodable, Hashable {
+        let providerId: String
+        let sessionId: String
+        let sourcePath: String?
+    }
+
+    struct Source: Codable, Hashable {
+        let providerId: String
+        let sourcePath: String
+    }
+
     let providerId: String
     let sessionId: String
     let title: String?
@@ -41,9 +58,64 @@ struct WorkspaceSession: Decodable, Identifiable {
     let projectDir: String?
     let lastActiveAt: Int64?
     let sourcePath: String?
+    var resumeCommand: String? = nil
 
-    var id: String { [providerId, sessionId, sourcePath ?? ""].joined(separator: "/") }
+    var id: Identity { .init(providerId: providerId, sessionId: sessionId, sourcePath: sourcePath) }
     var label: String { title ?? summary ?? sessionId }
+    var source: Source? { sourcePath.map { Source(providerId: providerId, sourcePath: $0) } }
+
+    var commandArgs: [String: String]? {
+        sourcePath.map { ["providerId": providerId, "sourcePath": $0, "sessionId": sessionId] }
+    }
+}
+
+struct WorkspaceSessionSearch: Decodable {
+    struct Hit: Decodable {
+        struct Snippet: Decodable {
+            let messageIndex: Int
+            let text: String
+        }
+
+        let providerId: String
+        let sourcePath: String
+        let snippets: [Snippet]
+        var source: WorkspaceSession.Source { .init(providerId: providerId, sourcePath: sourcePath) }
+    }
+    struct IndexStatus: Decodable {
+        let running: Bool
+        let processed: Int
+        let total: Int
+    }
+    let hits: [Hit]
+    let status: IndexStatus
+}
+
+struct WorkspaceContentRef: Codable {
+    let kind: String
+    let offset: UInt64?
+    let len: UInt32?
+    let pointer: String?
+    let table: String?
+    let id: String?
+    let column: String?
+    let relPath: String?
+}
+
+struct WorkspaceContentPage: Decodable {
+    let text: String
+    let nextOffset: Int?
+}
+
+struct WorkspaceImageRef: Codable {
+    struct Source: Codable {
+        let kind: String
+        let content: WorkspaceContentRef?
+        let path: String?
+    }
+    let source: Source
+    let mediaType: String
+    let size: UInt32
+    let alt: String?
 }
 
 struct WorkspaceTranscriptMessage: Decodable {
@@ -52,11 +124,19 @@ struct WorkspaceTranscriptMessage: Decodable {
         let text: String?
         let title: String?
         let rawName: String?
+        let preview: String?
+        let inputPreview: String?
+        let full: WorkspaceContentRef?
+        let inputFull: WorkspaceContentRef?
+        let image: WorkspaceImageRef?
+        let images: [WorkspaceImageRef]?
 
         var label: String {
             if let text, !text.isEmpty { return text }
             if let title, !title.isEmpty { return title }
             if let rawName, !rawName.isEmpty { return rawName }
+            if let preview, !preview.isEmpty { return preview }
+            if let image { return image.alt ?? "图片" }
             return type
         }
     }
@@ -142,6 +222,57 @@ final class NativeWorkspaceAPI: NativeWorkspaceService {
     func transcript(for session: WorkspaceSession) async throws -> [WorkspaceTranscriptMessage] {
         guard let path = session.sourcePath else { throw NativeWorkspaceError.invalidResponse }
         return try await invoke("get_session_messages", args: ["providerId": session.providerId, "sourcePath": path])
+    }
+
+    func supportsSessionContentSearch() async throws -> Bool {
+        struct Settings: Decodable { let sessionContentSearchEnabled: Bool? }
+        let settings: Settings = try await invoke("get_settings")
+        return settings.sessionContentSearchEnabled == true
+    }
+
+    func indexSessionContent() async throws {
+        let _: WorkspaceSessionSearch.IndexStatus = try await invoke("sync_session_index")
+    }
+
+    func searchSessionContent(_ query: String) async throws -> WorkspaceSessionSearch {
+        let request = UUID().uuidString
+        return try await withTaskCancellationHandler {
+            try await invoke("search_session_content", args: ["query": query, "requestId": request])
+        } onCancel: {
+            Task {
+                let _: HostEmptyResult? = try? await self.invoke("cancel_session_content_search", args: ["requestId": request])
+            }
+        }
+    }
+
+    func deleteSessions(_ sessions: [WorkspaceSession]) async throws -> Set<WorkspaceSession.Identity> {
+        struct Outcome: Decodable {
+            let providerId: String
+            let sessionId: String
+            let sourcePath: String
+            let success: Bool
+        }
+        let items = sessions.compactMap(\.commandArgs)
+        guard !items.isEmpty else { return [] }
+        let results: [Outcome] = try await invoke("delete_sessions", args: ["items": items])
+        return Set(results.filter(\.success).map {
+            .init(providerId: $0.providerId, sessionId: $0.sessionId, sourcePath: $0.sourcePath)
+        })
+    }
+
+    func sessionContent(_ ref: WorkspaceContentRef, in session: WorkspaceSession, from offset: Int?) async throws -> WorkspaceContentPage {
+        guard var args: [String: Any] = session.commandArgs else { throw NativeWorkspaceError.invalidResponse }
+        args["contentRef"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ref))
+        args["offset"] = offset
+        args["limit"] = 32768
+        return try await invoke("get_session_block_content", args: args)
+    }
+
+    func sessionImage(_ ref: WorkspaceImageRef, in session: WorkspaceSession) async throws -> Data {
+        guard var args: [String: Any] = session.commandArgs else { throw NativeWorkspaceError.invalidResponse }
+        args["image"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ref))
+        let bytes: [UInt8] = try await invoke("get_session_image", args: args)
+        return Data(bytes)
     }
 
     func usage() async throws -> WorkspaceUsage {
