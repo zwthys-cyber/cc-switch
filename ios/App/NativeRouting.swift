@@ -169,6 +169,9 @@ struct WorkspaceRouting: View {
                 LabeledContent("默认路由", value: name(mode.routeProviderId))
             }
             .disabled(working || allProviders.isEmpty)
+            if tool.supportsFailover {
+                NavigationLink("重试、超时与熔断") { WorkspaceProxyLimits(api: api, tool: tool) }
+            }
         }
     }
 

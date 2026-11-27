@@ -9,6 +9,11 @@ struct WorkspaceHostSettings: View {
 
     var body: some View {
         List {
+            Section {
+                NavigationLink {
+                    WorkspaceProxySettings(api: api)
+                } label: { Label("路由服务", systemImage: "point.3.connected.trianglepath.dotted") }
+            }
             Section("Codex") {
                 if let compression {
                     Toggle("压缩新的会话日志", isOn: Binding(

@@ -89,6 +89,17 @@ await command("set_pricing_model_source", { ...billingApp, value: alternateSourc
 assert.equal(await command("get_pricing_model_source", billingApp), alternateSource);
 await command("set_pricing_model_source", { ...billingApp, value: heldSource });
 
+const codexProxy = await command("get_proxy_config_for_app", billingApp);
+const changedRetries = codexProxy.maxRetries === 2 ? 3 : 2;
+await command("update_proxy_config_for_app", { config: { ...codexProxy, maxRetries: changedRetries } });
+const savedProxy = await command("get_proxy_config_for_app", billingApp);
+assert.equal(savedProxy.maxRetries, changedRetries);
+assert.equal(savedProxy.autoFailoverEnabled, codexProxy.autoFailoverEnabled);
+await command("update_proxy_config_for_app", { config: codexProxy });
+assert.equal(typeof (await command("get_global_proxy_config")).listenPort, "number");
+assert.equal(typeof (await command("get_proxy_status")).running, "boolean");
+assert.equal(typeof (await command("get_proxy_takeover_status")).codex, "boolean");
+
 const universal = {
   id: "iphone-universal-fixture",
   name: "iPhone Universal Fixture",
