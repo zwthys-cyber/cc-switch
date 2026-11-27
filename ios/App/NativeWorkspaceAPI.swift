@@ -112,6 +112,8 @@ final class NativeWorkspaceAPI: NativeWorkspaceService {
 
     deinit { session.invalidateAndCancel() }
 
+    func disconnect() { session.invalidateAndCancel() }
+
     func providers(for tool: CodingTool, activating id: String?) async throws -> [Provider] {
         let args = ["app": tool.rawValue]
         if let id {
@@ -169,8 +171,17 @@ final class NativeWorkspaceAPI: NativeWorkspaceService {
 
         var event = ""
         var data = ""
-        for try await line in stream.lines {
+        var pending = [UInt8]()
+        for try await byte in stream {
+            guard byte == 10 else {
+                pending.append(byte)
+                if pending.count > 512 * 1024 { throw NativeWorkspaceError.invalidResponse }
+                continue
+            }
             try Task.checkCancellation()
+            if pending.last == 13 { pending.removeLast() }
+            let line = String(decoding: pending, as: UTF8.self)
+            pending.removeAll(keepingCapacity: true)
             if line.isEmpty {
                 switch event {
                 case "delta":
@@ -193,11 +204,26 @@ final class NativeWorkspaceAPI: NativeWorkspaceService {
     }
 
     func invoke<Value: Decodable>(_ command: String, args: [String: Any] = [:]) async throws -> Value {
+        let data = try await invokeData(command, args: args)
+        return try JSONDecoder().decode(Reply<Value>.self, from: data).value
+    }
+
+    func providerRecord(_ id: String, app: String) async throws -> [String: Any] {
+        let data = try await invokeData("get_providers", args: ["app": app])
+        guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let records = reply["value"] as? [String: Any],
+              let record = records[id] as? [String: Any] else {
+            throw NativeWorkspaceError.invalidResponse
+        }
+        return record
+    }
+
+    private func invokeData(_ command: String, args: [String: Any]) async throws -> Data {
         let body = try JSONSerialization.data(withJSONObject: ["command": command, "args": args])
         let request = try makeRequest("invoke", body: body)
         let (data, response) = try await session.data(for: request)
         try check(response)
-        return try JSONDecoder().decode(Reply<Value>.self, from: data).value
+        return data
     }
 
     func exportBackup() async throws -> Data {

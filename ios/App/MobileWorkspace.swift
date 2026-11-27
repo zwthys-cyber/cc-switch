@@ -10,6 +10,8 @@ struct WorkspaceConnectionScreen: View {
     @State private var errorMessage: String?
     @State private var isConnecting = false
     @State private var didAttemptReconnect = false
+    @State private var checkingKeychain = true
+    @State private var keychainWarning = false
     @State private var forgetConfirmation = false
 
     var body: some View {
@@ -22,6 +24,10 @@ struct WorkspaceConnectionScreen: View {
                     management: connection.api,
                     onManage: returnToConnections
                 )
+            } else if checkingKeychain {
+                ProgressView("正在打开工作台…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(uiColor: .systemGroupedBackground))
             } else {
                 NavigationStack { setup }
             }
@@ -29,10 +35,16 @@ struct WorkspaceConnectionScreen: View {
         .task {
             guard !didAttemptReconnect else { return }
             didAttemptReconnect = true
+            defer { checkingKeychain = false }
             updateSavedToken()
             if savedToken { await connect() }
         }
         .onChange(of: address) { _, _ in updateSavedToken() }
+        .alert("无法保存令牌", isPresented: $keychainWarning) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("本次已连接。下次打开 App 时需要再次输入令牌。")
+        }
     }
 
     private var setup: some View {
@@ -153,6 +165,7 @@ struct WorkspaceConnectionScreen: View {
     }
 
     private func returnToConnections() {
+        connection?.api.disconnect()
         connection = nil
         token = ""
         updateSavedToken()
@@ -178,7 +191,7 @@ struct WorkspaceConnectionScreen: View {
         do {
             try await candidate.verify()
             if remember, !WorkspaceKeychain.save(secret, for: url) {
-                errorMessage = "已连接，但钥匙串未能保存令牌。"
+                keychainWarning = true
             } else if !remember {
                 WorkspaceKeychain.forget(url)
             }

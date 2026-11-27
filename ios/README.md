@@ -1,14 +1,16 @@
 # CC Switch iPhone 伴侣应用
 
-iOS 17 及以上。桌面工作台在手机上显示适配触控的 CC Switch 界面，管理的是运行桌面版的那台主机。精简连接模式可查看并切换 Codex、Claude Code 和 Gemini CLI 的现有供应商。
+iOS 17 及以上。`iphone-native` 是 SwiftUI 原生移植分支。iPhone 界面通过 HTTPS 和主机通信，主机继续管理 CC Switch 数据、CLI 和账号。精简连接模式可查看并切换 Codex、Claude Code 和 Gemini CLI 的现有供应商。
 
-## 桌面工作台
+## 连接主机
 
 1. 在目标主机上安装并启动这个 fork 构建的桌面版。启动进程前设置 `CC_SWITCH_MOBILE_TOKEN`，例如用 `openssl rand -hex 32` 生成随机令牌。令牌持有者可以用主机用户的权限管理 CC Switch 配置和凭据，只应分享给该主机的管理员。
 2. 桌面版监听 `127.0.0.1:8766`。可用 `CC_SWITCH_MOBILE_PORT` 更改端口。用私有网络的 HTTPS 反向代理转发端口，例如 `tailscale serve --bg http://127.0.0.1:8766`，然后让 iPhone 加入同一网络。
-3. 在 iPhone App 输入主机的 HTTPS 地址和连接令牌，再打开工作台。操作作用于主机的数据库、配置文件和编程工具。SQL 备份和 Skill 安装包可从 iPhone 导入，备份及会话可保存到 iPhone。主机终端、托盘和系统设置由主机处理。
+3. 在 iPhone App 输入主机的 HTTPS 地址和连接令牌，再打开工作台。操作作用于主机的数据库、配置文件和编程工具。
 
 在 iPhone 选择「记住此主机」即可把令牌保存到本机钥匙串，开启 App 时自动重连。可从「更多 → 连接设置」返回主机设置并清除凭据。底部「对话」使用授权中心的默认 ChatGPT 账号，支持流式文本和本机对话历史。
+
+当前移植包含供应商管理、连接模式、Codex 对话、主机会话阅读、用量概览、MCP、Skills、提示词、已安装插件、项目配置、账号与 SQL 备份。桌面功能的逐项移植在这个分支持续进行。
 
 ## 精简连接
 

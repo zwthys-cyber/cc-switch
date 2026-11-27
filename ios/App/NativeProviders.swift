@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct NativeProviders: View {
-    private enum Mode: String, CaseIterable, Identifiable {
+    private enum Mode: String, CaseIterable, Decodable, Identifiable {
         case direct, route, stack
 
         var id: String { rawValue }
@@ -40,6 +40,7 @@ struct NativeProviders: View {
     @State private var mode: ModeStatus?
     @State private var selected: Entry?
     @State private var modeChange: Mode?
+    @State private var editing: ProviderDraft?
     @State private var search = ""
     @State private var updating = false
     @State private var error: String?
@@ -79,6 +80,12 @@ struct NativeProviders: View {
             }
         }
         .navigationTitle("供应商")
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("添加供应商", systemImage: "plus") { editing = .new(app: tool.id) }
+                    .disabled(updating || loadedTool != tool)
+            }
+        }
         .searchable(text: $search, prompt: "搜索供应商")
         .task(id: tool) { await load() }
         .refreshable { await load() }
@@ -97,6 +104,9 @@ struct NativeProviders: View {
             Button("取消", role: .cancel) {}
         } message: { option in
             Text("将主机上的 \(tool.title) 切换为\(option.title)模式。")
+        }
+        .sheet(item: $editing) { draft in
+            NativeProviderEditor(api: api, draft: draft, onSaved: load)
         }
     }
 
@@ -131,6 +141,11 @@ struct NativeProviders: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(updating || activeID == entry.id || (routingTools.contains(tool) && mode == nil))
+                .swipeActions(allowsFullSwipe: false) {
+                    Button("编辑", systemImage: "pencil") { Task { await editProvider(entry) } }
+                        .tint(.indigo)
+                        .disabled(updating)
+                }
             }
         }
     }
@@ -197,6 +212,135 @@ struct NativeProviders: View {
             warnings = []
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
             await load()
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+
+    private func editProvider(_ entry: Entry) async {
+        guard !updating, loadedTool == tool else { return }
+        updating = true
+        defer { updating = false }
+        let app = tool.id
+        do {
+            let record = try await api.providerRecord(entry.id, app: app)
+            editing = try ProviderDraft(app: app, id: entry.id, record: record)
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+}
+
+private struct ProviderDraft: Identifiable {
+    let app: String
+    let id: String
+    let record: [String: Any]?
+    var name: String
+    var notes: String
+    var settings: String
+
+    init(app: String, id: String, record: [String: Any]) throws {
+        guard let name = record["name"] as? String,
+              let configuration = record["settingsConfig"] as? [String: Any] else {
+            throw NativeWorkspaceError.invalidResponse
+        }
+        let json = try JSONSerialization.data(withJSONObject: configuration, options: [.prettyPrinted, .sortedKeys])
+        self.init(app: app, id: id, record: record, name: name,
+                  notes: record["notes"] as? String ?? "", settings: String(decoding: json, as: UTF8.self))
+    }
+
+    private init(app: String, id: String, record: [String: Any]?, name: String, notes: String, settings: String) {
+        self.app = app
+        self.id = id
+        self.record = record
+        self.name = name
+        self.notes = notes
+        self.settings = settings
+    }
+
+    static func new(app: String) -> Self {
+        .init(app: app, id: UUID().uuidString.lowercased(), record: nil, name: "", notes: "", settings: "{\n\n}")
+    }
+}
+
+private struct NativeProviderEditor: View {
+    let api: NativeWorkspaceAPI
+    @State var draft: ProviderDraft
+    let onSaved: () async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var error: String?
+    @State private var saving = false
+    @State private var editingConfig = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("名称", text: $draft.name)
+                    TextField("备注", text: $draft.notes, axis: .vertical)
+                }
+                Section("应用配置") {
+                    if editingConfig || draft.record == nil {
+                        TextEditor(text: $draft.settings)
+                            .font(.system(.body, design: .monospaced))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityLabel("应用配置 JSON")
+                            .frame(minHeight: 220)
+                    } else {
+                        Button("显示并编辑 JSON") { editingConfig = true }
+                    }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+            }
+            .navigationTitle(draft.record == nil ? "添加供应商" : "编辑供应商")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { Task { await save() } }
+                        .disabled(saving || draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .interactiveDismissDisabled(saving)
+        }
+    }
+
+    private func save() async {
+        guard !saving else { return }
+        guard let configuration = (try? JSONSerialization.jsonObject(with: Data(draft.settings.utf8))) as? [String: Any] else {
+            error = "应用配置必须是 JSON 对象。"
+            return
+        }
+        saving = true
+        defer { saving = false }
+        do {
+            let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let original = draft.record {
+                var latest = try await api.providerRecord(draft.id, app: draft.app)
+                let before = try JSONSerialization.data(withJSONObject: original, options: [.sortedKeys])
+                let now = try JSONSerialization.data(withJSONObject: latest, options: [.sortedKeys])
+                guard before == now else {
+                    error = "主机上的供应商已更新。请关闭并重新打开编辑页。"
+                    return
+                }
+                latest["name"] = name
+                latest["notes"] = notes
+                latest["settingsConfig"] = configuration
+                let _: Bool = try await api.invoke("update_provider", args: [
+                    "app": draft.app, "originalId": draft.id, "provider": latest,
+                ])
+            } else {
+                let provider: [String: Any] = [
+                    "id": draft.id, "name": name, "notes": notes, "category": "custom", "settingsConfig": configuration,
+                ]
+                let _: Bool = try await api.invoke("add_provider", args: [
+                    "app": draft.app, "provider": provider, "addToLive": false,
+                ])
+            }
+            await onSaved()
+            dismiss()
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }
