@@ -247,6 +247,7 @@ async fn channel_messages(
 fn allowed_command(command: &str) -> bool {
     matches!(command, "plugin:app|version" | "plugin:app|name" | "plugin:app|tauri_version" |
         "plugin:app|bundle_type" | "plugin:path|resolve_directory" | "plugin:path|join" |
+        "plugin:updater|check" |
         "plugin:path|resolve" | "plugin:path|normalize")
         || (!command.is_empty() && command.len() <= 100
             && command.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'))

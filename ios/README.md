@@ -28,3 +28,5 @@ iOS 17 及以上。桌面工作台在手机上显示适配触控的 CC Switch �
 ## GitHub Actions
 
 `iPhone` 工作流在 GitHub 托管的 Linux 上验证主机桥接并构建桌面工作台，在 macOS 上运行 iPhone 模拟器测试并构建真机应用。Actions 上传工作台测试截图、模拟器应用和未签名的真机应用。真机安装需要 Apple 签名，可用 Xcode 构建安装或通过 TestFlight 分发。
+
+`cc-switch-workspace-linux-x64` 产物包含 Ubuntu 24.04 x64 桌面主机可执行文件。解压后在有图形会话并安装 Tauri 系统依赖的目标主机上启动。macOS 和 Windows 主机可从同一分支构建桌面版。

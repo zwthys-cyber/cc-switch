@@ -175,9 +175,18 @@ export function installMobileTransport(token: string, initialSequence: number) {
       case "plugin:window|scale_factor":
         return window.devicePixelRatio;
       case "plugin:webview|set_webview_zoom":
+        if (typeof args.value === "number" && Number.isFinite(args.value)) {
+          document.documentElement.style.setProperty("--mobile-zoom", String(args.value));
+        }
+        return null;
       case "plugin:window|set_decorations":
       case "plugin:log|log":
       case "frontend_log":
+      case "tray_app_page_seen":
+      case "take_tray_navigation":
+        return null;
+      case "plugin:process|exit":
+        window.location.reload();
         return null;
       case "plugin:dialog|message":
         window.alert(String(args.message ?? ""));

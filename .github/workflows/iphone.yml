@@ -135,6 +135,8 @@ jobs:
           workspaces: src-tauri -> target
       - name: Build the desktop host
         run: pnpm tauri build --debug --no-bundle
+      - name: Package the Linux desktop host
+        run: tar -czf cc-switch-workspace-linux-x64.tar.gz -C src-tauri/target/debug cc-switch
       - name: Test the mobile workspace against the built desktop host
         run: |
           export CC_SWITCH_MOBILE_TOKEN="$(openssl rand -hex 32)"
@@ -144,13 +146,18 @@ jobs:
           host=$!
           trap 'kill "$host" 2>/dev/null || true' EXIT
           node ios/bridge/test-workspace-ui.mjs
-      - name: Upload desktop host and mobile UI evidence
+      - name: Upload the Linux desktop host
+        uses: actions/upload-artifact@v7
+        with:
+          name: cc-switch-workspace-linux-x64
+          path: cc-switch-workspace-linux-x64.tar.gz
+          if-no-files-found: error
+      - name: Upload mobile UI evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: cc-switch-mobile-workspace
+          name: cc-switch-mobile-ui
           path: |
-            src-tauri/target/debug/cc-switch
             workspace-screenshots/
             workspace-host.log
           if-no-files-found: warn

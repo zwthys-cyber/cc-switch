@@ -65,7 +65,8 @@
 }
 
 [data-mobile-workspace] .mobile-workspace-shell {
-  height: 100dvh;
+  zoom: var(--mobile-zoom, 1);
+  height: calc(100dvh / var(--mobile-zoom, 1));
   flex-direction: column;
   padding-top: env(safe-area-inset-top);
   overflow: hidden;
