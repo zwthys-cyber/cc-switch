@@ -72,6 +72,23 @@ assert(Array.isArray(logs.data));
 assert.equal(logs.page, 0);
 assert.equal(logs.pageSize, 25);
 
+const modelPricing = {
+  modelId: "iphone-model-fixture", displayName: "iPhone Pricing Fixture",
+  inputCost: "0.125", outputCost: "0.25", cacheReadCost: "0.01", cacheCreationCost: "0.05",
+};
+await command("update_model_pricing", modelPricing);
+const savedPricing = (await command("get_model_pricing")).find((item) => item.modelId === modelPricing.modelId);
+assert.equal(savedPricing.inputCostPerMillion, modelPricing.inputCost);
+assert.equal(savedPricing.cacheCreationCostPerMillion, modelPricing.cacheCreationCost);
+await command("delete_model_pricing", { modelId: modelPricing.modelId });
+assert(!(await command("get_model_pricing")).some((item) => item.modelId === modelPricing.modelId));
+const billingApp = { appType: "codex" };
+const heldSource = await command("get_pricing_model_source", billingApp);
+const alternateSource = heldSource === "request" ? "response" : "request";
+await command("set_pricing_model_source", { ...billingApp, value: alternateSource });
+assert.equal(await command("get_pricing_model_source", billingApp), alternateSource);
+await command("set_pricing_model_source", { ...billingApp, value: heldSource });
+
 const universal = {
   id: "iphone-universal-fixture",
   name: "iPhone Universal Fixture",
@@ -134,11 +151,24 @@ await command("add_provider", {
   app: "claude", addToLive: false,
   provider: {
     id: "iphone-test", name: "iPhone Test",
-    settingsConfig: { env: { ANTHROPIC_BASE_URL: "https://example.invalid", ANTHROPIC_AUTH_TOKEN: "sample" } },
+    settingsConfig: { env: { ANTHROPIC_BASE_URL: "https://example.invalid", ANTHROPIC_AUTH_TOKEN: "sample", ANTHROPIC_MODEL: "fixture-model" } },
   },
 });
 await command("switch_provider", { app: "claude", id: "iphone-test" });
 assert.equal(await command("get_current_provider", { app: "claude" }), "iphone-test");
+const routeFixture = { appType: "claude", providerId: "iphone-test" };
+assert.equal((await command("set_proxy_route", routeFixture)).kind, "remembered");
+const appMode = await command("get_app_mode", { appType: "claude" });
+assert.equal(appMode.mode, "direct");
+assert.equal(appMode.routeProviderId, "iphone-test");
+await command("set_proxy_stack_member", { ...routeFixture, enabled: true });
+const stackState = await command("get_proxy_stack", { appType: "claude" });
+assert(stackState.members.some((member) => member.providerId === routeFixture.providerId));
+await command("set_proxy_stack_member", { ...routeFixture, enabled: false });
+await command("add_to_failover_queue", routeFixture);
+assert((await command("get_failover_queue", { appType: "claude" })).some((item) => item.providerId === "iphone-test"));
+await command("remove_from_failover_queue", routeFixture);
+assert(!(await command("get_failover_queue", { appType: "claude" })).some((item) => item.providerId === "iphone-test"));
 const exported = await fetch(`${base}/mobile-api/files/config`, { headers });
 assert.equal(exported.status, 200);
 assert.match(await exported.text(), /iphone-test/);

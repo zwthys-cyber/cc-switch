@@ -1,24 +1,8 @@
 import SwiftUI
 
 struct NativeProviders: View {
-    private enum Mode: String, CaseIterable, Decodable, Identifiable {
-        case direct, route, stack
-
-        var id: String { rawValue }
-        var title: String {
-            switch self {
-            case .direct: "直连"
-            case .route: "路由"
-            case .stack: "聚合"
-            }
-        }
-    }
-
-    private struct ModeStatus: Decodable {
-        let mode: Mode
-        let routeProviderId: String?
-        let directProviderId: String?
-    }
+    private typealias Mode = WorkspaceRoutingMode
+    private typealias ModeStatus = WorkspaceAppRoutingStatus
 
     private struct Entry: Decodable, Identifiable {
         struct Meta: Decodable { let liveConfigManaged: Bool? }
@@ -83,8 +67,6 @@ struct NativeProviders: View {
     @State private var warnings = [String]()
     @State private var pending: Change?
 
-    private var routingTools: [WorkspaceTool] { [.codex, .claude, .claudeDesktop, .gemini, .grokbuild] }
-    private var stackTools: [WorkspaceTool] { [.codex, .claude, .claudeDesktop] }
     private var activeID: String? { (mode?.mode ?? .direct) == .direct ? directID : mode?.routeProviderId }
 
     var body: some View {
@@ -101,7 +83,7 @@ struct NativeProviders: View {
                         get: { mode.mode },
                         set: { if mode.mode != $0 { modeChange = $0 } }
                     )) {
-                        ForEach(Mode.allCases.filter { $0 != .stack || stackTools.contains(tool) }) { option in
+                        ForEach(Mode.allCases.filter { $0 != .stack || tool.aggregatesModels }) { option in
                             Text(option.title).tag(option)
                         }
                     }
@@ -111,6 +93,16 @@ struct NativeProviders: View {
             if let error, loadedTool == tool { WorkspaceLoadError(message: error, retry: load) }
             if loadedTool == tool {
                 ForEach(warnings, id: \.self) { Text($0).font(.footnote) }
+                if tool.routesProviders {
+                    Section {
+                        NavigationLink {
+                            WorkspaceRouting(api: api, tool: tool, onChanged: load)
+                        } label: {
+                            Label("路由与聚合", systemImage: "arrow.triangle.branch")
+                        }
+                        .disabled(updating)
+                    }
+                }
                 providerRows
                 Section {
                     Button("导入主机当前配置", systemImage: "square.and.arrow.down") {
@@ -203,7 +195,7 @@ struct NativeProviders: View {
                     .padding(.vertical, 4)
                 }
                 .buttonStyle(.plain)
-                .disabled(updating || activeID == entry.id || (routingTools.contains(tool) && mode == nil))
+                .disabled(updating || activeID == entry.id || (tool.routesProviders && mode == nil))
                 .swipeActions(allowsFullSwipe: false) {
                     if activeID != entry.id && entry.category != "official" {
                         Button("删除", role: .destructive) { pending = .delete(entry) }.disabled(updating)
@@ -245,7 +237,7 @@ struct NativeProviders: View {
             async let entries: [String: Entry] = api.invoke("get_providers", args: ["app": current.id])
             async let currentID: String = api.invoke("get_current_provider", args: ["app": current.id])
             let currentMode: ModeStatus?
-            if routingTools.contains(current) {
+            if current.routesProviders {
                 currentMode = try await api.invoke("get_app_mode", args: ["appType": current.id])
             } else {
                 currentMode = nil

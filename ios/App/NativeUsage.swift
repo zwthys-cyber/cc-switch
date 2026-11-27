@@ -23,6 +23,27 @@ struct NativeUsageScreen: View {
         var id: Self { self }
     }
 
+    private enum TrendMetric: String, CaseIterable, Identifiable {
+        case requests = "请求", tokens = "Token", cost = "费用"
+        var id: Self { self }
+
+        func value(for day: Day) -> Double {
+            switch self {
+            case .requests: Double(day.requestCount)
+            case .tokens: Double(day.totalTokens)
+            case .cost: Double(day.totalCost).flatMap { $0.isFinite ? $0 : nil } ?? 0
+            }
+        }
+
+        func spokenValue(for day: Day) -> String {
+            switch self {
+            case .requests: day.requestCount.formatted() + " 次请求"
+            case .tokens: day.totalTokens.formatted() + " Token"
+            case .cost: day.totalCost + " USD"
+            }
+        }
+    }
+
     private struct Selection: Equatable {
         var tool: WorkspaceTool?
         var range = Range.month
@@ -92,6 +113,7 @@ struct NativeUsageScreen: View {
     @State private var applied: Selection?
     @State private var summary: WorkspaceUsage?
     @State private var days = [Day]()
+    @State private var metric = TrendMetric.requests
     @State private var providers = [ProviderStat]()
     @State private var models = [ModelStat]()
     @State private var requests = [Request]()
@@ -179,14 +201,18 @@ struct NativeUsageScreen: View {
         if let trendError {
             WorkspaceLoadError(message: trendError, retry: load)
         } else if !days.isEmpty {
-            Section(selection.range == .today ? "每小时请求" : (selection.range == .all ? "每日请求（近 30 天）" : "每日请求")) {
+            Section(selection.range == .today ? "每小时趋势" : (selection.range == .all ? "每日趋势（近 30 天）" : "每日趋势")) {
+                Picker("趋势指标", selection: $metric) {
+                    ForEach(TrendMetric.allCases) { option in Text(option.rawValue).tag(option) }
+                }
+                .pickerStyle(.segmented)
                 let stride = max(1, (days.count + 4) / 5)
                 let ticks = days.enumerated().compactMap { index, day in index.isMultiple(of: stride) ? day.date : nil }
                 Chart(days) { day in
-                    BarMark(x: .value("日期", day.date), y: .value("请求", day.requestCount))
+                    BarMark(x: .value("日期", day.date), y: .value(metric.rawValue, metric.value(for: day)))
                         .foregroundStyle(Color.indigo.gradient)
                         .accessibilityLabel(Text(day.date))
-                        .accessibilityValue(Text(day.requestCount.formatted() + " 次请求"))
+                        .accessibilityValue(Text(metric.spokenValue(for: day)))
                 }
                 .chartXAxis {
                     AxisMarks(values: ticks) { value in
@@ -199,12 +225,17 @@ struct NativeUsageScreen: View {
                 .frame(height: 180)
             }
         }
-        if api != nil {
+        if let api {
             Section("主机会话") {
                 Button("同步会话用量", systemImage: "arrow.triangle.2.circlepath") { Task { await sync() } }
                     .disabled(syncing)
                 if syncing { ProgressView("正在同步") }
                 if let syncMessage { Text(syncMessage).font(.footnote).foregroundStyle(.secondary) }
+            }
+            Section {
+                NavigationLink {
+                    WorkspaceModelPricing(api: api)
+                } label: { Label("模型定价", systemImage: "dollarsign.circle") }
             }
         }
     }
