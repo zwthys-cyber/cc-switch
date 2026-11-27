@@ -10,6 +10,17 @@ const nativeToken = native.__ccSwitchNativeToken;
 delete native.__ccSwitchNativeToken;
 if (host) host.textContent = window.location.host;
 
+const viewport = window.visualViewport;
+if (viewport) {
+  const syncHeight = () => {
+    if (viewport.scale === 1) {
+      document.documentElement.style.setProperty("--mobile-visible-height", `${viewport.height}px`);
+    }
+  };
+  viewport.addEventListener("resize", syncHeight);
+  syncHeight();
+}
+
 async function connect(secret: string) {
   if (!token || !error || !form) return;
   const button = form.querySelector<HTMLButtonElement>("button[type=submit]");

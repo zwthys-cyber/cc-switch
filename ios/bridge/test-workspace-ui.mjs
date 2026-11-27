@@ -82,7 +82,7 @@ try {
   const page = await browser.newPage({ ...devices["iPhone 13"], locale: "en-US" });
   await page.goto(base);
   await page.locator("#mobile-token").fill(token);
-  await page.locator("#mobile-connect-form button").click();
+  await page.locator('#mobile-connect-form button[type="submit"]').click();
   const tabs = page.locator(".mobile-workspace-nav");
   await tabs.waitFor({ timeout: 30000 });
   await page.screenshot({ path: "workspace-screenshots/providers.png" });
@@ -124,6 +124,7 @@ try {
   await input.fill("第二条消息");
   await page.getByRole("button", { name: "发送消息" }).click();
   await page.getByText("测试回复", { exact: true }).nth(1).waitFor();
+  await page.locator('.mobile-chat-message[aria-busy="true"]').waitFor({ state: "hidden" });
   assert.deepEqual(received.map(({ messages }) => messages.map(({ role }) => role)), [["user"], ["user", "assistant", "user"]]);
   await page.screenshot({ path: "workspace-screenshots/chat.png" });
 

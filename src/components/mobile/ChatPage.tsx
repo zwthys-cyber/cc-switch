@@ -50,6 +50,7 @@ export function ChatPage({ onOpenAccounts }: { onOpenAccounts: () => void }) {
   const [error, setError] = useState("");
   const active = useRef<AbortController | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
   const { data, error: modelError, isLoading, refetch } = useQuery({
     queryKey: ["mobile-chat-codex-models"],
     queryFn: () => fetchCodexOauthModels(),
@@ -74,10 +75,11 @@ export function ChatPage({ onOpenAccounts }: { onOpenAccounts: () => void }) {
   useEffect(() => () => active.current?.abort(), []);
   useEffect(() => {
     const node = scroller.current;
-    if (node) node.scrollTop = node.scrollHeight;
+    if (node && stickToBottom.current) node.scrollTop = node.scrollHeight;
   }, [messages, partial, pending]);
 
   function showThread(id: string) {
+    stickToBottom.current = true;
     setSelectedId(id);
     setChoice("");
     setHistoryOpen(false);
@@ -96,6 +98,7 @@ export function ChatPage({ onOpenAccounts }: { onOpenAccounts: () => void }) {
     }
     const controller = new AbortController();
     active.current = controller;
+    stickToBottom.current = true;
     const id = selectedId || crypto.randomUUID();
     const user: ChatMessage = { role: "user", text };
     setPending(user);
@@ -168,7 +171,10 @@ export function ChatPage({ onOpenAccounts }: { onOpenAccounts: () => void }) {
           ))}
         </ul>
       )}
-      <div className="mobile-chat-scroll" ref={scroller}>
+      <div className="mobile-chat-scroll" ref={scroller} onScroll={(event) => {
+        const node = event.currentTarget;
+        stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 64;
+      }}>
         {!messages.length && !pending && (
           <div className="mobile-chat-empty">
             <MessageCircle size={28} aria-hidden="true" />
