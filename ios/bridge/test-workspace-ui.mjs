@@ -72,6 +72,24 @@ assert(Array.isArray(logs.data));
 assert.equal(logs.page, 0);
 assert.equal(logs.pageSize, 25);
 
+const universal = {
+  id: "iphone-universal-fixture",
+  name: "iPhone Universal Fixture",
+  providerType: "newapi",
+  baseUrl: "https://example.invalid",
+  apiKey: "fixture-key",
+  apps: { claude: false, codex: true, gemini: false },
+  models: { codex: { model: "fixture-model" } },
+};
+const projected = `universal-codex-${universal.id}`;
+assert.equal(await command("upsert_universal_provider", { provider: universal }), true);
+assert.equal((await command("get_universal_providers"))[universal.id].name, universal.name);
+assert.equal(await command("sync_universal_provider", { id: universal.id }), true);
+assert(Object.hasOwn(await command("get_providers", { app: "codex" }), projected));
+assert.notEqual(await command("get_current_provider", { app: "codex" }), projected);
+assert.equal(await command("delete_universal_provider", { id: universal.id }), true);
+assert(!Object.hasOwn(await command("get_providers", { app: "codex" }), projected));
+
 const settings = await command("get_settings");
 await command("save_settings", { settings: {
   ...settings, language: "en", firstRunNoticeConfirmed: true,

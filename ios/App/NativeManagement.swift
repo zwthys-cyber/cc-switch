@@ -49,6 +49,9 @@ struct NativeManagementLinks: View {
     var body: some View {
         Section("主机管理") {
             NavigationLink {
+                WorkspaceUniversalProviders(api: api)
+            } label: { Label("统一供应商", systemImage: "square.stack.3d.up") }
+            NavigationLink {
                 WorkspaceIntegrations(api: api, kind: .mcp)
             } label: { Label("MCP", systemImage: "point.3.connected.trianglepath.dotted") }
             NavigationLink {
