@@ -199,14 +199,35 @@ final class NativeWorkspaceAPI: NativeWorkspaceService {
         return try JSONDecoder().decode(Reply<Value>.self, from: data).value
     }
 
-    private func makeRequest(_ path: String, body: Data) throws -> URLRequest {
+    func exportBackup() async throws -> Data {
+        let request = try makeRequest("files/config")
+        let (data, response) = try await session.data(for: request)
+        try check(response)
+        guard (response as? HTTPURLResponse)?.mimeType == "application/octet-stream" else {
+            throw NativeWorkspaceError.invalidResponse
+        }
+        return data
+    }
+
+    func importBackup(_ data: Data) async throws {
+        let request = try makeRequest("files/sql", body: data, contentType: "application/octet-stream")
+        let (reply, response) = try await session.data(for: request)
+        try check(response)
+        guard try JSONDecoder().decode(Reply<BackupResult>.self, from: reply).value.success else {
+            throw NativeWorkspaceError.commandFailed
+        }
+    }
+
+    private func makeRequest(_ path: String, body: Data? = nil, contentType: String = "application/json") throws -> URLRequest {
         guard connection.hasValidToken else { throw NativeWorkspaceError.unauthorized }
         let endpoint = connection.url.appendingPathComponent("mobile-api").appendingPathComponent(path)
         var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.httpMethod = "POST"
         request.setValue("Bearer \(connection.token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = body
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+        }
         return request
     }
 
@@ -223,4 +244,5 @@ final class NativeWorkspaceAPI: NativeWorkspaceService {
     private struct Reply<Value: Decodable>: Decodable { let value: Value }
     private struct ProviderName: Decodable { let name: String }
     private struct SwitchResult: Decodable {}
+    private struct BackupResult: Decodable { let success: Bool }
 }

@@ -19,6 +19,7 @@ struct WorkspaceConnectionScreen: View {
                     service: connection.api,
                     host: connection.host,
                     history: connection.history,
+                    management: connection.api,
                     onManage: returnToConnections
                 )
             } else {

@@ -4,6 +4,7 @@ struct NativeWorkspace: View {
     let service: any NativeWorkspaceService
     let host: String
     let history: WorkspaceChatHistory?
+    var management: NativeWorkspaceAPI? = nil
     let onManage: () -> Void
 
     var body: some View {
@@ -36,6 +37,7 @@ struct NativeWorkspace: View {
                             Label("连接设置", systemImage: "link")
                         }
                     }
+                    if let management { NativeManagementLinks(api: management) }
                 }
                 .navigationTitle("更多")
             }
