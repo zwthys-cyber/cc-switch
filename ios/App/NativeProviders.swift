@@ -243,12 +243,49 @@ struct NativeProviders: View {
 }
 
 private struct ProviderPreset: Decodable {
+    struct Credential: Decodable {
+        let path: [String]?
+        let tomlMarker: String?
+
+        func apply(_ key: String, to settings: inout [String: Any]) throws {
+            if let path {
+                guard let first = path.first else { throw NativeWorkspaceError.invalidResponse }
+                if path.count == 1 {
+                    settings[first] = key
+                } else if path.count == 2 {
+                    var fields = settings[first] as? [String: Any] ?? [:]
+                    fields[path[1]] = key
+                    settings[first] = fields
+                } else {
+                    throw NativeWorkspaceError.invalidResponse
+                }
+                return
+            }
+            guard let marker = tomlMarker,
+                  let config = settings["config"] as? String else { throw NativeWorkspaceError.invalidResponse }
+            let quotedMarker = "\"\(marker)\""
+            let fragments = config.components(separatedBy: quotedMarker)
+            guard fragments.count == 2 else {
+                throw CredentialError.missingMarker
+            }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .withoutEscapingSlashes
+            let value = String(decoding: try encoder.encode(key), as: UTF8.self)
+            settings["config"] = fragments.joined(separator: value)
+        }
+    }
+
+    enum CredentialError: LocalizedError {
+        case missingMarker
+        var errorDescription: String? { "应用配置里的预设密钥位置已更改，请重新选择预设或改用自定义配置。" }
+    }
+
     let name: String
     let websiteUrl: String
     let category: String
     let settings: String
-    let keyGroup: String
-    let keyField: String
+    let credential: Credential
+    let providerKey: String?
     let metadata: String
 
     static func all(for tool: WorkspaceTool) -> [Self] {
@@ -390,6 +427,9 @@ private struct NativeProviderEditor: View {
                 Section {
                     TextField("名称", text: $draft.name)
                     TextField("备注", text: $draft.notes, axis: .vertical)
+                    if let providerKey = draft.preset?.providerKey {
+                        LabeledContent("供应商 ID", value: providerKey)
+                    }
                 }
                 if draft.preset != nil {
                     Section("凭据") {
@@ -452,15 +492,18 @@ private struct NativeProviderEditor: View {
                     "app": draft.app, "originalId": draft.id, "provider": latest,
                 ])
             } else {
+                let id = draft.preset?.providerKey ?? draft.id
+                if draft.preset?.providerKey != nil, try await api.containsProvider(id, app: draft.app) {
+                    error = "该预设的供应商 ID 已存在，可以在列表中编辑已有条目。"
+                    return
+                }
                 var provider: [String: Any] = [
-                    "id": draft.id, "name": name, "notes": notes, "category": "custom", "settingsConfig": configuration,
+                    "id": id, "name": name, "notes": notes, "category": "custom", "settingsConfig": configuration,
                 ]
                 if let preset = draft.preset {
                     let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !key.isEmpty else { return }
-                    var fields = configuration[preset.keyGroup] as? [String: Any] ?? [:]
-                    fields[preset.keyField] = key
-                    configuration[preset.keyGroup] = fields
+                    try preset.credential.apply(key, to: &configuration)
                     provider["settingsConfig"] = configuration
                     provider["category"] = preset.category
                     if let metadata = try JSONSerialization.jsonObject(with: Data(preset.metadata.utf8)) as? [String: Any] {

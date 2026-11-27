@@ -343,6 +343,11 @@ final class NativeWorkspaceAPI: NativeWorkspaceService {
         try await record(id, in: "get_providers", args: ["app": app])
     }
 
+    func containsProvider(_ id: String, app: String) async throws -> Bool {
+        let providers: [String: ProviderName] = try await invoke("get_providers", args: ["app": app])
+        return providers[id] != nil
+    }
+
     func record(_ id: String, in command: String, args: [String: Any] = [:]) async throws -> [String: Any] {
         let data = try await invokeData(command, args: args)
         guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any],
