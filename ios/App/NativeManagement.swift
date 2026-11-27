@@ -85,9 +85,21 @@ private struct WorkspaceIntegrations: View {
     @State private var search = ""
     @State private var error: String?
     @State private var updating = false
+    @State private var editingMCP: WorkspaceMCPDraft?
+    @State private var removingMCP: Entry?
+    @State private var importingSkills = false
 
     var body: some View {
         List {
+            Section {
+                if kind == .mcp {
+                    Button("添加 MCP 服务器", systemImage: "plus") { editingMCP = .new }
+                    Button("从主机应用导入", systemImage: "arrow.down.doc") { Task { await importMCP() } }
+                } else {
+                    Button("从 ZIP 安装", systemImage: "doc.zipper") { importingSkills = true }
+                }
+            }
+            .disabled(updating)
             if let error { WorkspaceLoadError(message: error, retry: load) }
             if let entries {
                 if entries.isEmpty, error == nil {
@@ -105,6 +117,12 @@ private struct WorkspaceIntegrations: View {
                             ))
                             .disabled(updating)
                         }
+                        if kind == .mcp {
+                            Button("编辑服务器", systemImage: "pencil") { Task { await editMCP(item) } }
+                                .disabled(updating)
+                            Button("删除服务器", role: .destructive) { removingMCP = item }
+                                .disabled(updating)
+                        }
                     }
                 }
             } else if error == nil {
@@ -115,6 +133,20 @@ private struct WorkspaceIntegrations: View {
         .searchable(text: $search)
         .task { await load() }
         .refreshable { await load() }
+        .sheet(item: $editingMCP) { draft in
+            WorkspaceMCPEditor(api: api, draft: draft, onSaved: load)
+        }
+        .sheet(isPresented: $importingSkills, onDismiss: { Task { await load() } }) {
+            WorkspaceSkillImport(api: api)
+        }
+        .alert("删除 MCP 服务器？", isPresented: Binding(
+            get: { removingMCP != nil }, set: { if !$0 { removingMCP = nil } }
+        ), presenting: removingMCP) { item in
+            Button("删除", role: .destructive) { Task { await deleteMCP(item) } }
+            Button("取消", role: .cancel) {}
+        } message: { item in
+            Text("主机将移除「\(item.name)」及其应用配置。")
+        }
     }
 
     private func load() async {
@@ -150,6 +182,43 @@ private struct WorkspaceIntegrations: View {
                 payload["id"] = entry.id
                 let _: Bool = try await api.invoke("toggle_skill_app", args: payload)
             }
+            await load()
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+
+    private func editMCP(_ entry: Entry) async {
+        guard !updating else { return }
+        updating = true
+        defer { updating = false }
+        do {
+            let record = try await api.record(entry.id, in: "get_mcp_servers")
+            editingMCP = try WorkspaceMCPDraft(record: record)
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+
+    private func deleteMCP(_ entry: Entry) async {
+        guard !updating else { return }
+        updating = true
+        defer { updating = false }
+        do {
+            let removed: Bool = try await api.invoke("delete_mcp_server", args: ["id": entry.id])
+            if !removed { throw NativeWorkspaceError.commandFailed }
+            await load()
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+
+    private func importMCP() async {
+        guard !updating else { return }
+        updating = true
+        defer { updating = false }
+        do {
+            let _: Int = try await api.invoke("import_mcp_from_apps")
             await load()
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
@@ -684,15 +753,11 @@ private struct WorkspaceBackups: View {
 
     private func readImport(_ result: Result<URL, Error>) {
         do {
-            let url = try result.get()
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            guard size > 0, size <= 8 * 1024 * 1024 else {
+            guard let data = try readWorkspaceImport(result.get()) else {
                 message = "请选择不超过 8 MB 的 SQL 备份。"
                 return
             }
-            importData = try Data(contentsOf: url)
+            importData = data
             confirmation = true
         } catch {
             message = error.localizedDescription

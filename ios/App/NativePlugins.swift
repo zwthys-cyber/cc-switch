@@ -158,6 +158,7 @@ struct WorkspacePlugins: View {
         }
     }
 
+    @ViewBuilder
     private var marketplaceRows: some View {
         Section {
             Button("添加市场", systemImage: "plus") { source = ""; addingMarket = true }

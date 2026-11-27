@@ -340,7 +340,11 @@ final class NativeWorkspaceAPI: NativeWorkspaceService {
     }
 
     func providerRecord(_ id: String, app: String) async throws -> [String: Any] {
-        let data = try await invokeData("get_providers", args: ["app": app])
+        try await record(id, in: "get_providers", args: ["app": app])
+    }
+
+    func record(_ id: String, in command: String, args: [String: Any] = [:]) async throws -> [String: Any] {
+        let data = try await invokeData(command, args: args)
         guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let records = reply["value"] as? [String: Any],
               let record = records[id] as? [String: Any] else {
@@ -376,6 +380,18 @@ final class NativeWorkspaceAPI: NativeWorkspaceService {
         }
     }
 
+    func importSkills(_ data: Data, app: String) async throws -> SkillImportResult {
+        var request = try makeRequest("files/zip", body: data, contentType: "application/zip")
+        guard let endpoint = request.url, var url = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
+            throw NativeWorkspaceError.invalidResponse
+        }
+        url.queryItems = [URLQueryItem(name: "app", value: app)]
+        request.url = url.url
+        let (reply, response) = try await session.data(for: request)
+        try check(response)
+        return try JSONDecoder().decode(Reply<SkillImportResult>.self, from: reply).value
+    }
+
     private func makeRequest(_ path: String, body: Data? = nil, contentType: String = "application/json") throws -> URLRequest {
         guard connection.hasValidToken else { throw NativeWorkspaceError.unauthorized }
         let endpoint = connection.url.appendingPathComponent("mobile-api").appendingPathComponent(path)
@@ -403,4 +419,22 @@ final class NativeWorkspaceAPI: NativeWorkspaceService {
     private struct ProviderName: Decodable { let name: String }
     private struct SwitchResult: Decodable {}
     private struct BackupResult: Decodable { let success: Bool }
+}
+
+struct SkillImportResult: Decodable {
+    struct Item: Decodable { let name: String }
+    struct Skipped: Decodable { let directory: String }
+
+    let installed: [Item]
+    let skipped: [Skipped]
+}
+
+func readWorkspaceImport(_ url: URL) throws -> Data? {
+    let access = url.startAccessingSecurityScopedResource()
+    defer { if access { url.stopAccessingSecurityScopedResource() } }
+    let limit = 8 * 1024 * 1024
+    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+    guard size > 0, size <= limit else { return nil }
+    let data = try Data(contentsOf: url, options: .mappedIfSafe)
+    return !data.isEmpty && data.count <= limit ? data : nil
 }
