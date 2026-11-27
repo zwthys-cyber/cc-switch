@@ -1511,87 +1511,92 @@ function App() {
           : undefined;
 
   const renderAppPageHeader = () => (
-    <AppPageHeader
-      variant="app"
-      className="mobile-provider-header"
-      icon={<AppGlyph app={activeApp} size={20} badgeClassName="bg-app" />}
-      title={APP_DISPLAY_NAME[activeApp]}
-      truncateTitle={currentView === "providers" && Boolean(modeAppId)}
-      titleExtra={
-        currentView === "providers" && modeAppId ? (
-          <div
-            ref={setConnectionStatusSlot}
-            className="mobile-provider-connection ms-2 flex min-w-0 max-w-[280px] items-center"
-          />
-        ) : undefined
-      }
-      subtitle={
-        activeApp === "openclaw" ||
-        activeApp === "hermes" ||
-        (currentView === "providers" && modeAppId)
-          ? undefined
-          : appPageName
-      }
-      actions={
-        <>
-          {currentView === "providers" &&
-            activeApp !== "mcode" &&
-            activeApp !== "dsh" &&
-            activeApp !== "kimi" &&
-            activeApp !== "workbuddy" &&
-            (settingsData?.showProfileSwitcher ?? false) && (
-              <ProfileSwitcher activeApp={activeApp} />
-            )}
-          {activeApp === "hermes" && (
-            <Button
-              variant="quiet"
-              size="regular"
-              onClick={() => void openHermesWebUI()}
-            >
-              {t("appPage.webUi")}
-              <ExternalLink className="h-3.5 w-3.5" />
-            </Button>
-          )}
-          {currentView === "providers" &&
-            (settingsData?.showProviderSearch ?? true) && (
-              <HoverTip
-                content={t("provider.searchButtonTip", {
-                  shortcut: isMac() ? "⌘F" : "Ctrl+F",
-                })}
+    <>
+      <AppPageHeader
+        variant="app"
+        className="mobile-provider-header"
+        icon={<AppGlyph app={activeApp} size={20} badgeClassName="bg-app" />}
+        title={APP_DISPLAY_NAME[activeApp]}
+        truncateTitle={currentView === "providers" && Boolean(modeAppId)}
+        titleExtra={
+          !isMobileWorkspace && currentView === "providers" && modeAppId ? (
+            <div
+              ref={setConnectionStatusSlot}
+              className="ms-2 flex min-w-0 max-w-[280px] items-center"
+            />
+          ) : undefined
+        }
+        subtitle={
+          activeApp === "openclaw" ||
+          activeApp === "hermes" ||
+          (currentView === "providers" && modeAppId)
+            ? undefined
+            : appPageName
+        }
+        actions={
+          <>
+            {currentView === "providers" &&
+              activeApp !== "mcode" &&
+              activeApp !== "dsh" &&
+              activeApp !== "kimi" &&
+              activeApp !== "workbuddy" &&
+              (settingsData?.showProfileSwitcher ?? false) && (
+                <ProfileSwitcher activeApp={activeApp} />
+              )}
+            {activeApp === "hermes" && (
+              <Button
+                variant="quiet"
+                size="regular"
+                onClick={() => void openHermesWebUI()}
               >
-                <Button
-                  variant="quiet"
-                  size="icon-compact"
-                  className="h-8 w-8"
-                  aria-label={t("provider.searchAriaLabel")}
-                  aria-pressed={providerSearchOpen}
-                  onClick={() => setProviderSearchOpen((open) => !open)}
-                >
-                  <Search className="h-4 w-4" />
-                </Button>
-              </HoverTip>
+                {t("appPage.webUi")}
+                <ExternalLink className="h-3.5 w-3.5" />
+              </Button>
             )}
-          {currentView === "providers" && (
-            <Button
-              variant="solid"
-              size="regular"
-              className="mobile-provider-add"
-              aria-label={t("provider.addProvider")}
-              onClick={() => openAddProvider(currentModeView)}
-            >
-              <Plus className="h-4 w-4" />
-              <span className="mobile-provider-add-label">{t("provider.addProvider")}</span>
-            </Button>
-          )}
-          {currentView === "hermesMemory" && (
-            <Suspense fallback={null}>
-              <HermesMemorySaveButton />
-            </Suspense>
-          )}
-          {appMenu}
-        </>
-      }
-    />
+            {currentView === "providers" &&
+              (settingsData?.showProviderSearch ?? true) && (
+                <HoverTip
+                  content={t("provider.searchButtonTip", {
+                    shortcut: isMac() ? "⌘F" : "Ctrl+F",
+                  })}
+                >
+                  <Button
+                    variant="quiet"
+                    size="icon-compact"
+                    className="h-8 w-8"
+                    aria-label={t("provider.searchAriaLabel")}
+                    aria-pressed={providerSearchOpen}
+                    onClick={() => setProviderSearchOpen((open) => !open)}
+                  >
+                    <Search className="h-4 w-4" />
+                  </Button>
+                </HoverTip>
+              )}
+            {currentView === "providers" && (
+              <Button
+                variant="solid"
+                size="regular"
+                className="mobile-provider-add"
+                aria-label={t("provider.addProvider")}
+                onClick={() => openAddProvider(currentModeView)}
+              >
+                <Plus className="h-4 w-4" />
+                <span className="mobile-provider-add-label">{t("provider.addProvider")}</span>
+              </Button>
+            )}
+            {currentView === "hermesMemory" && (
+              <Suspense fallback={null}>
+                <HermesMemorySaveButton />
+              </Suspense>
+            )}
+            {appMenu}
+          </>
+        }
+      />
+      {isMobileWorkspace && currentView === "providers" && modeAppId && (
+        <div ref={setConnectionStatusSlot} className="mobile-provider-connection" />
+      )}
+    </>
   );
 
   // OpenClaw / Hermes 没有模式 tab，那一行放它们自己的页面导航。

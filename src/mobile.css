@@ -169,8 +169,16 @@
   min-height: 40px;
 }
 
-[data-mobile-workspace] .mobile-provider-header .mobile-provider-connection {
-  margin-inline-start: 0;
+[data-mobile-workspace] .mobile-provider-connection {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 14px 0;
+}
+
+[data-mobile-workspace] .mobile-provider-connection:empty {
+  display: none;
 }
 
 [data-mobile-workspace] .mobile-provider-header .mobile-provider-add {
