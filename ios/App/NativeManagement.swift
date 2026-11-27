@@ -62,6 +62,9 @@ struct NativeManagementLinks: View {
             NavigationLink {
                 WorkspaceBackups(api: api)
             } label: { Label("备份与导入", systemImage: "externaldrive") }
+            NavigationLink {
+                WorkspaceHostSettings(api: api)
+            } label: { Label("主机设置", systemImage: "gearshape") }
         }
     }
 }
