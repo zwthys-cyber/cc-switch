@@ -75,4 +75,20 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(app.secureTextFields["API Key"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["保存"].isEnabled)
     }
+
+    func testNativeUsageOpensProviderRequestDetails() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-usage-ui-test"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["区间用量"].waitForExistence(timeout: 15))
+        app.segmentedControls.buttons["供应商"].tap()
+        let provider = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Usage Fixture")).firstMatch
+        XCTAssertTrue(provider.waitForExistence(timeout: 15))
+        provider.tap()
+        let model = app.staticTexts["fixture-model"]
+        XCTAssertTrue(model.waitForExistence(timeout: 15))
+        model.tap()
+        XCTAssertTrue(app.navigationBars["请求详情"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["202"].exists)
+    }
 }

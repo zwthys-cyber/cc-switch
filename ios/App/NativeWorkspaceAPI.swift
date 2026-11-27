@@ -182,9 +182,8 @@ final class NativeWorkspaceAPI: NativeWorkspaceService {
     private let connection: WorkspaceConnection
     private let session: URLSession
 
-    init(connection: WorkspaceConnection) {
+    init(connection: WorkspaceConnection, configuration: URLSessionConfiguration = .ephemeral) {
         self.connection = connection
-        let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 95

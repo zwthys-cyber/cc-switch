@@ -11,6 +11,8 @@ struct CompanionApp: App {
                 NativeWorkspace(service: PreviewService(), host: "example.test", history: nil, onManage: {})
             } else if ProcessInfo.processInfo.arguments.contains("--native-preset-ui-test") {
                 NativePresetPreview()
+            } else if ProcessInfo.processInfo.arguments.contains("--native-usage-ui-test") {
+                NativeUsagePreview(service: PreviewService())
             } else {
                 WorkspaceConnectionScreen()
             }
