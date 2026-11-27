@@ -1,5 +1,7 @@
 import json
+import os
 import sqlite3
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -75,3 +77,30 @@ class CompanionTest(unittest.TestCase):
         self.assertEqual(self.request("POST", '[]')[0], 400)
         self.assertEqual(self.request("POST", '{"id":"other"}')[0], 404)
         run.assert_not_called()
+
+
+class HostCLITest(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("COMPANION_TEST_CLI"), "requires a real CC Switch CLI")
+    def test_switch_writes_claude_code_config(self):
+        executable = os.environ["COMPANION_TEST_CLI"]
+        with tempfile.TemporaryDirectory() as temporary:
+            config = Path(temporary).resolve() / "cc-switch"
+            claude = config.parent / "claude"
+            claude.mkdir()
+            with patch.dict(os.environ, {
+                "CC_SWITCH_CONFIG_DIR": str(config), "CLAUDE_CONFIG_DIR": str(claude),
+            }):
+                for identifier in ("first", "second"):
+                    subprocess.run([
+                        executable, "--app", "claude", "provider", "add",
+                        "--id", identifier, "--name", identifier.title(),
+                        "--base-url", f"https://{identifier}.example.invalid",
+                        "--api-key", f"fixture-{identifier}",
+                    ], check=True, timeout=25, stdin=subprocess.DEVNULL)
+                store = ProviderStore(config, executable)
+                store.activate("claude", "first")
+                providers = store.activate("claude", "second")
+
+            settings = json.loads((claude / "settings.json").read_text())
+            self.assertEqual(settings["env"]["ANTHROPIC_BASE_URL"], "https://second.example.invalid")
+            self.assertEqual([entry["id"] for entry in providers if entry["isCurrent"]], ["second"])

@@ -23,7 +23,15 @@ jobs:
         with:
           persist-credentials: false
       - name: Test the host bridge
-        run: python3 -m unittest discover -s ios/bridge
+        shell: bash
+        run: |
+          cli_dir=$(mktemp -d)
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/SaladDay/cc-switch-cli/releases/download/v5.11.4/cc-switch-cli-v5.11.4-darwin-arm64.tar.gz \
+            --output "$cli_dir/cli.tar.gz"
+          echo "aa77310a4947535941e131a5980bd0d63204edcb6b4545c11429d11f45937988  $cli_dir/cli.tar.gz" | shasum -a 256 --check
+          tar -xzf "$cli_dir/cli.tar.gz" -C "$cli_dir"
+          COMPANION_TEST_CLI="$cli_dir/cc-switch" python3 -m unittest discover -s ios/bridge
       - name: Generate the Xcode project
         working-directory: ios
         run: |
@@ -49,16 +57,22 @@ jobs:
         env:
           SIMULATOR_ID: ${{ steps.simulator.outputs.id }}
         run: |
+          mkdir -p build
           xcodebuild test -project CCSwitchCompanion.xcodeproj -scheme CCSwitchCompanion \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -derivedDataPath build -resultBundlePath build/Companion.xcresult \
             -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+      - name: Package the simulator app
+        working-directory: ios
+        run: |
+          ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/CCSwitchCompanion.app \
+            build/CCSwitchCompanion-simulator.zip
       - name: Upload simulator app and test results
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: cc-switch-iphone-simulator
           path: |
-            ios/build/Build/Products/Debug-iphonesimulator/CCSwitchCompanion.app
+            ios/build/CCSwitchCompanion-simulator.zip
             ios/build/Companion.xcresult
           if-no-files-found: warn
