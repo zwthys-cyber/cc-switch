@@ -79,7 +79,7 @@ struct WorkspaceUsage: Decodable {
 }
 
 enum NativeWorkspaceError: LocalizedError {
-    case unauthorized, codexAccountRequired, hostBusy, invalidResponse, commandFailed, invalidChat, interrupted
+    case unauthorized, codexAccountRequired, hostBusy, invalidResponse, commandFailed, invalidChat, interrupted, authorizationExpired
 
     var errorDescription: String? {
         switch self {
@@ -90,6 +90,7 @@ enum NativeWorkspaceError: LocalizedError {
         case .commandFailed: "主机未能完成操作，请重试。"
         case .invalidChat: "消息太长或会话超出限制，请缩短消息或开始新对话。"
         case .interrupted: "回复已中断，可以重试。"
+        case .authorizationExpired: "设备代码已过期，请重试。"
         }
     }
 }

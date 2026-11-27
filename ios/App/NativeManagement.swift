@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-private enum WorkspaceTool: String, CaseIterable, Identifiable {
+enum WorkspaceTool: String, CaseIterable, Identifiable {
     case claude, codex, gemini, grokbuild, opencode, openclaw, agy, copilot, dsh, kimi
     case workbuddy, codebuddy, mcode, hermes, pi, omp, zcode
     case claudeDesktop = "claude-desktop"
@@ -157,7 +157,7 @@ private struct WorkspaceIntegrations: View {
     }
 }
 
-private struct HostEmptyResult: Decodable {
+struct HostEmptyResult: Decodable {
     init(from decoder: Decoder) throws {
         let value = try decoder.singleValueContainer()
         guard value.decodeNil() else { throw NativeWorkspaceError.invalidResponse }
@@ -550,6 +550,7 @@ private struct WorkspaceAccounts: View {
     @State private var accounts = [Account]()
     @State private var error: String?
     @State private var updating = false
+    @State private var addingCodex = false
 
     var body: some View {
         List {
@@ -575,6 +576,19 @@ private struct WorkspaceAccounts: View {
             }
         }
         .navigationTitle("授权账号")
+        .toolbar {
+            if provider == .codex {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("添加 Codex 账号", systemImage: "person.badge.plus") { addingCodex = true }
+                        .disabled(updating)
+                }
+            }
+        }
+        .sheet(isPresented: $addingCodex, onDismiss: {
+            Task { await load() }
+        }) {
+            WorkspaceCodexLogin(api: api)
+        }
         .task(id: provider) { await load() }
         .refreshable { await load() }
     }
@@ -608,6 +622,96 @@ private struct WorkspaceAccounts: View {
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }
+    }
+}
+
+private struct WorkspaceCodexLogin: View {
+    private struct DeviceCode: Decodable {
+        let device_code: String
+        let user_code: String
+        let verification_uri: String
+        let expires_in: Int
+        let interval: Int
+
+        var loginURL: URL? {
+            guard let parts = URLComponents(string: verification_uri), parts.scheme == "https",
+                  parts.host == "auth.openai.com", parts.user == nil, parts.password == nil,
+                  parts.port == nil, parts.path == "/codex/device" else { return nil }
+            return parts.url
+        }
+    }
+
+    private struct SignedIn: Decodable { let id: String }
+    let api: NativeWorkspaceAPI
+    @Environment(\.dismiss) private var dismiss
+    @State private var device: DeviceCode?
+    @State private var error: String?
+    @State private var retry = 0
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let error {
+                    Text(error).foregroundStyle(.secondary)
+                    Button("重试") {
+                        device = nil
+                        self.error = nil
+                        retry += 1
+                    }
+                } else if let device, let url = device.loginURL {
+                    Section("在 OpenAI 授权页输入设备代码") {
+                        Text(device.user_code).font(.title2.monospaced().bold()).textSelection(.enabled)
+                        Link("打开授权页", destination: url)
+                    }
+                    ProgressView("正在等待授权")
+                } else {
+                    ProgressView("正在获取设备代码")
+                }
+            }
+            .navigationTitle("登录 Codex")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+            }
+            .task(id: retry) { await authorize() }
+        }
+    }
+
+    private func authorize() async {
+        do {
+            let flow: DeviceCode = try await api.invoke("auth_start_login", args: [
+                "authProvider": "codex_oauth", "loginMethod": "device_code",
+            ])
+            do {
+                try Task.checkCancellation()
+                guard flow.loginURL != nil, !flow.user_code.isEmpty else { throw NativeWorkspaceError.invalidResponse }
+                device = flow
+                try await poll(flow)
+                dismiss()
+            } catch {
+                Task {
+                    let _: Bool? = try? await api.invoke("auth_cancel_login", args: [
+                        "authProvider": "codex_oauth", "deviceCode": flow.device_code,
+                    ])
+                }
+                throw error
+            }
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+
+    private func poll(_ flow: DeviceCode) async throws {
+        let expires = Date().addingTimeInterval(Double(max(0, flow.expires_in)))
+        let interval = Double(max(1, flow.interval))
+        while Date().addingTimeInterval(interval) < expires {
+            try await Task.sleep(for: .seconds(interval))
+            let account: SignedIn? = try await api.invoke("auth_poll_for_account", args: [
+                "authProvider": "codex_oauth", "deviceCode": flow.device_code,
+            ])
+            if account != nil { return }
+        }
+        throw NativeWorkspaceError.authorizationExpired
     }
 }
 

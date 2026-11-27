@@ -10,7 +10,11 @@ struct NativeWorkspace: View {
     var body: some View {
         TabView {
             NavigationStack {
-                ProviderScreen(service: service)
+                if let management {
+                    NativeProviders(api: management)
+                } else {
+                    ProviderScreen(service: service)
+                }
             }
             .tabItem { Label("供应商", systemImage: "square.stack.3d.up") }
 
