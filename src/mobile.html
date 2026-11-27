@@ -10,13 +10,17 @@
     <div id="root">
       <main class="mobile-connect">
         <form id="mobile-connect-form">
-          <img src="./assets/icons/logo.svg" width="40" height="40" alt="" />
-          <h1>CC Switch</h1>
-          <p>连接到主机，管理你的编程工具。</p>
+          <div class="mobile-connect-identity">
+            <img src="./assets/icons/logo.svg" width="36" height="36" alt="" />
+            <span>CC Switch</span>
+          </div>
+          <h1>连接工作台</h1>
+          <p id="mobile-host" class="mobile-connect-host"></p>
           <label for="mobile-token">连接令牌</label>
-          <input id="mobile-token" type="password" autocomplete="off" autocapitalize="off" required />
-          <button type="submit">连接</button>
+          <input id="mobile-token" type="password" placeholder="粘贴服务器令牌" autocomplete="off" autocapitalize="off" required />
+          <button type="submit">打开工作台</button>
           <p id="mobile-connect-error" role="alert" hidden></p>
+          <button id="mobile-return" type="button" hidden>返回连接设置</button>
         </form>
       </main>
     </div>

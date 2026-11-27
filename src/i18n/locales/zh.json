@@ -4389,6 +4389,8 @@
   },
   "nav": {
     "mainLabel": "主导航",
+    "mobileChat": "对话",
+    "mobileConnection": "连接设置",
     "skipToContent": "跳到主要内容",
     "expandSidebar": "展开侧栏",
     "collapseSidebar": "收起侧栏",

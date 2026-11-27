@@ -43,6 +43,11 @@ assert.equal(
 );
 assert.equal((await invoke("plugin:process|exit")).status, 400);
 
+const invalidChat = await fetch(`${base}/mobile-api/chat`, {
+  method: "POST", headers, body: JSON.stringify({ model: "invalid", messages: [] }),
+});
+assert.equal(invalidChat.status, 400);
+
 for (const [name, args] of [
   ["get_providers", { app: "codex" }],
   ["get_mcp_servers", {}],
@@ -101,6 +106,32 @@ try {
     await tabs.getByRole("button", { name: "More", exact: true }).click();
     await navigation.waitFor();
   }
+  await navigation.getByRole("button", { name: "Close", exact: true }).click();
+  await page.route("**/mobile-api/invoke", (route) => {
+    if (route.request().postDataJSON()?.command !== "get_codex_oauth_models") return route.fallback();
+    return route.fulfill({ json: { value: [{ id: "gpt-6.2-sol" }] } });
+  });
+  const received = [];
+  await page.route("**/mobile-api/chat", async (route) => {
+    received.push(route.request().postDataJSON());
+    await route.fulfill({ contentType: "text/event-stream", body: 'event: delta\\ndata: "测试回复"\\n\\nevent: done\\ndata: {}\\n\\n' });
+  });
+  await tabs.getByRole("button", { name: "Chat", exact: true }).click();
+  const input = page.getByRole("textbox", { name: "输入消息" });
+  await input.fill("第一条消息");
+  await page.getByRole("button", { name: "发送消息" }).click();
+  await page.getByText("测试回复", { exact: true }).waitFor();
+  await input.fill("第二条消息");
+  await page.getByRole("button", { name: "发送消息" }).click();
+  await page.getByText("测试回复", { exact: true }).nth(1).waitFor();
+  assert.deepEqual(received.map(({ messages }) => messages.map(({ role }) => role)), [["user"], ["user", "assistant", "user"]]);
+  await page.screenshot({ path: "workspace-screenshots/chat.png" });
+
+  await page.addInitScript((secret) => Object.defineProperty(window, "__ccSwitchNativeToken", { configurable: true, value: secret }), token);
+  await page.reload();
+  await tabs.waitFor();
+  await page.getByText("测试回复", { exact: true }).nth(1).waitFor();
+  assert.equal(await page.evaluate(() => "__ccSwitchNativeToken" in window), false);
 } finally {
   await browser.close();
 }

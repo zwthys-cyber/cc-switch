@@ -1,3 +1,5 @@
+import { connectMobileChat } from "./mobileChat";
+
 type Callback = (payload: unknown) => void;
 type Args = Record<string, unknown>;
 type HostEvent = { sequence: number; event: string; payload: unknown };
@@ -64,6 +66,7 @@ export async function validateMobileConnection(token: string): Promise<number> {
 }
 
 export function installMobileTransport(token: string, initialSequence: number) {
+  connectMobileChat(token);
   const callbacks = new Map<number, { handler: Callback; once: boolean }>();
   const listeners = new Map<number, { event: string; callback: number }>();
   let nextCallback = 1;

@@ -80,6 +80,7 @@ import {
 } from "@/lib/navigation";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { MobileNavigation } from "@/components/shell/MobileNavigation";
+import { ChatPage } from "@/components/mobile/ChatPage";
 import { isMobileWorkspace } from "@/lib/mobileWorkspace";
 import { useUpdate } from "@/contexts/UpdateContext";
 import { AutoUpdatePrompt } from "@/components/AutoUpdatePrompt";
@@ -1806,6 +1807,8 @@ function App() {
 
   const renderGlobalPage = () => {
     switch (currentView) {
+      case "mobileChat":
+        return isMobileWorkspace ? <ChatPage onOpenAccounts={() => openPageFromNav("auth")} /> : null;
       case "usage":
         return (
           <UsagePage

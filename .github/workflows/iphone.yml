@@ -91,6 +91,10 @@ jobs:
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO
           ditto -c -k --keepParent build/Build/Products/Release-iphoneos/CCSwitchCompanion.app \
             build/CCSwitchCompanion-iphone-unsigned.zip
+          mkdir -p build/ipa/Payload
+          ditto build/Build/Products/Release-iphoneos/CCSwitchCompanion.app build/ipa/Payload/CCSwitchCompanion.app
+          (cd build/ipa && zip -qrXy ../CCSwitchCompanion.ipa Payload)
+          python3 -c 'import plistlib, zipfile; z=zipfile.ZipFile("build/CCSwitchCompanion.ipa"); assert z.testzip() is None; p=plistlib.loads(z.read("Payload/CCSwitchCompanion.app/Info.plist")); assert p["CFBundleSupportedPlatforms"] == ["iPhoneOS"] and p["MinimumOSVersion"] == "17.0"'
       - name: Upload simulator app and test results
         if: always()
         uses: actions/upload-artifact@v7
@@ -105,6 +109,12 @@ jobs:
         with:
           name: cc-switch-iphone-unsigned
           path: ios/build/CCSwitchCompanion-iphone-unsigned.zip
+          if-no-files-found: error
+      - name: Upload the IPA
+        uses: actions/upload-artifact@v7
+        with:
+          path: ios/build/CCSwitchCompanion.ipa
+          archive: false
           if-no-files-found: error
 
   workspace:

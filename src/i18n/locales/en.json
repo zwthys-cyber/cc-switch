@@ -4389,6 +4389,8 @@
   },
   "nav": {
     "mainLabel": "Main navigation",
+    "mobileChat": "Chat",
+    "mobileConnection": "Connection settings",
     "skipToContent": "Skip to main content",
     "expandSidebar": "Expand sidebar",
     "collapseSidebar": "Collapse sidebar",

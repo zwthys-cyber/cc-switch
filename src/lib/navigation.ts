@@ -23,6 +23,7 @@ export type GlobalPage =
   | "plugins"
   | "prompts"
   | "sessions"
+  | "mobileChat"
   | "apps";
 
 export type View = AppPage | GlobalPage | "settings";
@@ -60,6 +61,7 @@ const GLOBAL_PAGES: GlobalPage[] = [
   "plugins",
   "prompts",
   "sessions",
+  "mobileChat",
   "apps",
 ];
 

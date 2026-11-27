@@ -1,4 +1,5 @@
 //! Optional, authenticated companion transport for the existing desktop command handlers.
+mod chat;
 use std::collections::{HashMap, VecDeque};
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -73,6 +74,7 @@ struct Workspace {
     authorization: Arc<[u8]>,
     events: Arc<Mutex<EventQueue>>,
     in_flight: Arc<Semaphore>,
+    chat_in_flight: Arc<Semaphore>,
 }
 
 #[derive(Deserialize)]
@@ -116,6 +118,7 @@ pub(crate) fn start(app: &AppHandle) {
         authorization: format!("Bearer {token}").into_bytes().into(),
         events: Default::default(),
         in_flight: Arc::new(Semaphore::new(16)),
+        chat_in_flight: Arc::new(Semaphore::new(2)),
     };
     app.manage(ChannelRegistry::default());
     for &event in EVENTS {
@@ -139,6 +142,7 @@ pub(crate) fn start(app: &AppHandle) {
         .route("/mobile-api/events", get(events))
         .route("/mobile-api/channels/:id", get(channel_messages))
         .route("/mobile-api/invoke", post(invoke))
+        .route("/mobile-api/chat", post(chat::stream))
         .route("/mobile-api/files/:kind", post(import_file))
         .route("/mobile-api/files/config", get(export_config))
         .layer(DefaultBodyLimit::max(8 * 1024 * 1024))
