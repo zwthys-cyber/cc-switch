@@ -31,10 +31,11 @@ jobs:
             --output "$cli_dir/cli.tar.gz"
           echo "027a8c68b1ee85123ede966be74e1b08ebfb2b99e2549e35c1bc266ba9fa3191  $cli_dir/cli.tar.gz" | sha256sum --check
           tar -xzf "$cli_dir/cli.tar.gz" -C "$cli_dir"
+          chmod +x "$cli_dir/cc-switch"
           COMPANION_TEST_CLI="$cli_dir/cc-switch" python3 -m unittest discover -s ios/bridge
 
   simulator:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -75,6 +76,14 @@ jobs:
         run: |
           ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/CCSwitchCompanion.app \
             build/CCSwitchCompanion-simulator.zip
+      - name: Build an unsigned iPhone app
+        working-directory: ios
+        run: |
+          xcodebuild build -project CCSwitchCompanion.xcodeproj -scheme CCSwitchCompanion \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+          ditto -c -k --keepParent build/Build/Products/Release-iphoneos/CCSwitchCompanion.app \
+            build/CCSwitchCompanion-iphone-unsigned.zip
       - name: Upload simulator app and test results
         if: always()
         uses: actions/upload-artifact@v7
@@ -84,3 +93,9 @@ jobs:
             ios/build/CCSwitchCompanion-simulator.zip
             ios/build/Companion.xcresult
           if-no-files-found: warn
+      - name: Upload the unsigned iPhone app
+        uses: actions/upload-artifact@v7
+        with:
+          name: cc-switch-iphone-unsigned
+          path: ios/build/CCSwitchCompanion-iphone-unsigned.zip
+          if-no-files-found: error

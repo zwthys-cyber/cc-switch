@@ -19,4 +19,4 @@ iOS 17 及以上。手机可以查看并切换主机上 Codex、Claude Code 和 
 
 ## GitHub Actions
 
-`iPhone` 工作流在 GitHub 托管的 Linux 上验证桥接服务和 CC Switch CLI，在 macOS 上构建应用并运行 iPhone 模拟器测试。Actions 产物面向模拟器。真机安装需要用 Apple 签名构建并通过 Xcode 或 TestFlight 分发。
+`iPhone` 工作流在 GitHub 托管的 Linux 上验证桥接服务和 CC Switch CLI，在 macOS 上运行 iPhone 模拟器测试并构建真机应用。Actions 分别上传模拟器应用和未签名的真机应用。真机安装需要 Apple 签名，可用 Xcode 构建安装或通过 TestFlight 分发。
