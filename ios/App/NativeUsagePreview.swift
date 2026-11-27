@@ -27,6 +27,12 @@ func nativeFixtureAPI(host: String) -> NativeWorkspaceAPI {
 }
 
 private final class WorkspaceFixtureProtocol: URLProtocol {
+    private static let pricingLock = NSLock()
+    private static var pricingConfig: [String: Any] = [
+        "autoSyncEnabled": true, "includeCommonModels": true,
+        "selectedModelKeys": [String](), "excludedCommonModelKeys": [String](),
+    ]
+
     override class func canInit(with request: URLRequest) -> Bool {
         ["usage.example.test", "skills.example.test", "routing.example.test"].contains(request.url?.host ?? "")
     }
@@ -134,6 +140,30 @@ private final class WorkspaceFixtureProtocol: URLProtocol {
                 "inputCostPerMillion": "0.125", "outputCostPerMillion": "0.25",
                 "cacheReadCostPerMillion": "0.01", "cacheCreationCostPerMillion": "0.05",
             ]]
+        case "get_models_dev_sync_config":
+            Self.pricingLock.lock()
+            defer { Self.pricingLock.unlock() }
+            return ["config": Self.pricingConfig]
+        case "get_models_dev_pricing_catalog":
+            return [[
+                "key": "fixture/extra-model", "providerName": "Fixture",
+                "displayName": "Extra Fixture Model", "common": false,
+                "inputCostPerMillion": "1", "outputCostPerMillion": "2",
+            ] as [String: Any]]
+        case "save_models_dev_sync_config":
+            guard let config = args["config"] as? [String: Any],
+                  config["selectedModelKeys"] as? [String] == ["fixture/extra-model"],
+                  config["includeCommonModels"] as? Bool == true else { return nil }
+            Self.pricingLock.lock()
+            defer { Self.pricingLock.unlock() }
+            Self.pricingConfig = config
+            return NSNull()
+        case "sync_models_dev_pricing":
+            Self.pricingLock.lock()
+            defer { Self.pricingLock.unlock() }
+            guard Self.pricingConfig["selectedModelKeys"] as? [String] == ["fixture/extra-model"] else { return nil }
+            Self.pricingConfig["lastSyncAt"] = 1_795_218_000_000
+            return ["imported": 1, "changed": 1]
         case "update_model_pricing":
             guard args["modelId"] as? String == "fixture-pricing",
                   (args["displayName"] as? String)?.contains("Revised") == true,

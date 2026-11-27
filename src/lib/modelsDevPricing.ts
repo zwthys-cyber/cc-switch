@@ -4,6 +4,7 @@ import {
   type ModelsDevModel,
   type ModelsDevResponse,
 } from "./modelsDev";
+import rules from "./modelsDevPricingRules.json";
 
 export interface ModelsDevEntry {
   key: string;
@@ -19,18 +20,7 @@ export interface ModelsDevEntry {
   cacheWrite: number;
 }
 
-const NON_TEXT_MODEL_MARKERS = [
-  "audio",
-  "deprecated",
-  "embedding",
-  "image",
-  "moderation",
-  "realtime",
-  "transcribe",
-  "tts",
-  "video",
-];
-const NON_TEXT_OUTPUT_MODALITIES = new Set(["audio", "image", "video"]);
+const nonTextOutput = new Set(rules.nonTextOutput);
 
 const isTextPricingModel = (modelId: string, model?: ModelsDevModel) => {
   if (model?.status?.toLowerCase() === "deprecated") return false;
@@ -41,17 +31,13 @@ const isTextPricingModel = (modelId: string, model?: ModelsDevModel) => {
   if (
     outputModalities?.length &&
     (!outputModalities.includes("text") ||
-      outputModalities.some((modality) =>
-        NON_TEXT_OUTPUT_MODALITIES.has(modality),
-      ))
+      outputModalities.some((modality) => nonTextOutput.has(modality)))
   ) {
     return false;
   }
 
   const searchableName = `${modelId} ${model?.name ?? ""}`.toLowerCase();
-  return !NON_TEXT_MODEL_MARKERS.some((marker) =>
-    searchableName.includes(marker),
-  );
+  return !rules.nonTextMarkers.some((marker) => searchableName.includes(marker));
 };
 
 export function formatPrice(value: number): string {
@@ -99,89 +85,19 @@ export function flattenModels(data: ModelsDevResponse): ModelsDevEntry[] {
   return entries;
 }
 
-const COMMON_MODEL_LIMIT_PER_FAMILY = 6;
-
-interface CommonFamilyRule {
-  id: string;
-  providers: ReadonlySet<string>;
-  matches: (modelId: string) => boolean;
-}
-
-const COMMON_FAMILY_RULES: CommonFamilyRule[] = [
-  {
-    id: "claude",
-    providers: new Set(["anthropic"]),
-    matches: (modelId) => modelId.startsWith("claude-"),
-  },
-  {
-    id: "gpt",
-    providers: new Set(["openai"]),
-    matches: (modelId) =>
-      modelId.startsWith("gpt-") ||
-      modelId.startsWith("o1-") ||
-      modelId.startsWith("o3-") ||
-      modelId.startsWith("o4-"),
-  },
-  {
-    id: "gemini",
-    providers: new Set(["google"]),
-    matches: (modelId) => modelId.startsWith("gemini-"),
-  },
-  {
-    id: "grok",
-    providers: new Set(["xai"]),
-    matches: (modelId) => modelId.startsWith("grok-"),
-  },
-  {
-    id: "deepseek",
-    providers: new Set(["deepseek"]),
-    matches: (modelId) => modelId.startsWith("deepseek-"),
-  },
-  {
-    id: "qwen",
-    providers: new Set(["alibaba"]),
-    matches: (modelId) => modelId.startsWith("qwen"),
-  },
-  {
-    id: "mimo",
-    providers: new Set(["xiaomi"]),
-    matches: (modelId) => modelId.startsWith("mimo-"),
-  },
-  {
-    id: "longcat",
-    providers: new Set(["longcat"]),
-    matches: (modelId) => modelId.startsWith("longcat-"),
-  },
-  {
-    id: "kimi",
-    providers: new Set(["moonshotai"]),
-    matches: (modelId) => modelId.startsWith("kimi-"),
-  },
-  {
-    id: "minimax",
-    providers: new Set(["minimax-cn"]),
-    matches: (modelId) => modelId.startsWith("minimax-m"),
-  },
-  {
-    id: "glm",
-    providers: new Set(["zai"]),
-    matches: (modelId) => modelId.startsWith("glm-"),
-  },
-];
-
 /** Pick a bounded, canonical set of recent chat/coding models per family. */
 export function getCommonModelKeys(entries: ModelsDevEntry[]): Set<string> {
   const keys = new Set<string>();
-  for (const rule of COMMON_FAMILY_RULES) {
+  for (const [provider, prefixes] of Object.entries(rules.providers)) {
     let count = 0;
     for (const entry of entries) {
       if (
-        rule.providers.has(entry.providerId) &&
-        rule.matches(entry.modelId.toLowerCase())
+        entry.providerId === provider &&
+        prefixes.some((prefix) => entry.modelId.toLowerCase().startsWith(prefix))
       ) {
         keys.add(entry.key);
         count += 1;
-        if (count >= COMMON_MODEL_LIMIT_PER_FAMILY) break;
+        if (count >= rules.limitPerFamily) break;
       }
     }
   }

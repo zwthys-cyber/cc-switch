@@ -82,6 +82,25 @@ assert.equal(savedPricing.inputCostPerMillion, modelPricing.inputCost);
 assert.equal(savedPricing.cacheCreationCostPerMillion, modelPricing.cacheCreationCost);
 await command("delete_model_pricing", { modelId: modelPricing.modelId });
 assert(!(await command("get_model_pricing")).some((item) => item.modelId === modelPricing.modelId));
+const syncSettings = (await command("get_models_dev_sync_config")).config;
+await command("save_models_dev_sync_config", {
+  config: {
+    autoSyncEnabled: false,
+    includeCommonModels: false,
+    selectedModelKeys: ["iphone/custom-model"],
+    excludedCommonModelKeys: ["openai/gpt-fixture"],
+    lastSyncAt: 1,
+    lastSyncError: "stale client state",
+  },
+});
+const savedSync = (await command("get_models_dev_sync_config")).config;
+assert.equal(savedSync.autoSyncEnabled, false);
+assert.equal(savedSync.includeCommonModels, false);
+assert.deepEqual(savedSync.selectedModelKeys, ["iphone/custom-model"]);
+assert.deepEqual(savedSync.excludedCommonModelKeys, ["openai/gpt-fixture"]);
+assert.notEqual(savedSync.lastSyncAt, 1);
+assert.notEqual(savedSync.lastSyncError, "stale client state");
+await command("save_models_dev_sync_config", { config: syncSettings });
 const billingApp = { appType: "codex" };
 const heldSource = await command("get_pricing_model_source", billingApp);
 const alternateSource = heldSource === "request" ? "response" : "request";

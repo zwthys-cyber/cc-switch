@@ -72,6 +72,9 @@ struct WorkspaceModelPricing: View {
                 NavigationLink {
                     WorkspacePricingSource(api: api)
                 } label: { Label("计价模型来源", systemImage: "point.3.connected.trianglepath.dotted") }
+                NavigationLink {
+                    WorkspaceModelsDevPricing(api: api, onSync: load)
+                } label: { Label("models.dev 定价同步", systemImage: "arrow.triangle.2.circlepath") }
             }
             if let error { WorkspaceLoadError(message: error, retry: load) }
             if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }

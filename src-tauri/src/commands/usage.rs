@@ -1,7 +1,9 @@
 //! 使用统计相关命令
 
 use crate::error::AppError;
-use crate::services::model_pricing::{ModelPricingInfo, ModelsDevSyncConfig, ModelsDevSyncState};
+use crate::services::model_pricing::{
+    self, catalog, ModelPricingInfo, ModelsDevSyncConfig, ModelsDevSyncState,
+};
 use crate::services::usage_stats::*;
 use crate::store::AppState;
 use tauri::State;
@@ -301,6 +303,35 @@ pub async fn record_models_dev_sync_result(
 ) -> Result<(), AppError> {
     run_db_query(&state, move |db| {
         crate::services::model_pricing::record_models_dev_sync_result(db, synced_at, error)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_models_dev_pricing_catalog() -> Result<Vec<catalog::CatalogEntry>, AppError> {
+    let raw = model_pricing::fetch_models_dev()
+        .await
+        .map_err(AppError::Message)?;
+    tauri::async_runtime::spawn_blocking(move || catalog::read_catalog(&raw))
+        .await
+        .map_err(|error| AppError::Message(error.to_string()))?
+}
+
+#[tauri::command]
+pub async fn sync_models_dev_pricing(
+    state: State<'_, AppState>,
+) -> Result<catalog::SyncResult, AppError> {
+    let raw = model_pricing::fetch_models_dev().await.map_err(AppError::Message);
+    run_db_query(&state, move |db| {
+        let result = raw.and_then(|raw| catalog::apply_catalog(db, &raw));
+        if let Err(ref error) = result {
+            if let Err(record_error) =
+                model_pricing::record_models_dev_sync_result(db, None, Some(error.to_string()))
+            {
+                log::warn!("Failed to record models.dev sync error: {record_error}");
+            }
+        }
+        result
     })
     .await
 }

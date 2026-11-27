@@ -1,3 +1,5 @@
+pub(crate) mod catalog;
+
 use crate::config::{atomic_write, get_app_config_dir};
 use crate::database::{lock_conn, Database};
 use crate::error::AppError;
@@ -325,11 +327,13 @@ pub fn get_models_dev_sync_state(db: &Database) -> Result<ModelsDevSyncState, Ap
 
 pub fn save_models_dev_sync_config(
     db: &Database,
-    config: ModelsDevSyncConfig,
+    mut config: ModelsDevSyncConfig,
 ) -> Result<(), AppError> {
     sync_local_model_pricing(db)?;
     let _file_guard = crate::sync_utils::lock_file_operation(file_lock());
     let mut file = load_or_create_file_unlocked()?;
+    config.last_sync_at = file.models_dev_sync.last_sync_at;
+    config.last_sync_error = file.models_dev_sync.last_sync_error;
     file.models_dev_sync = normalize_sync_config(config);
     write_file_unlocked(&file)
 }
@@ -455,8 +459,12 @@ fn update_model_pricing_batch_inner(
     db: &Database,
     entries: Vec<ModelPricingInfo>,
     backfill_all: bool,
+    synced_at: Option<i64>,
 ) -> Result<usize, AppError> {
     if entries.is_empty() {
+        if synced_at.is_some() {
+            record_models_dev_sync_result(db, synced_at, None)?;
+        }
         return Ok(0);
     }
     let mut normalized = BTreeMap::new();
@@ -474,6 +482,10 @@ fn update_model_pricing_batch_inner(
     let changed = {
         let _file_guard = crate::sync_utils::lock_file_operation(file_lock());
         let mut file = load_or_create_file_unlocked()?;
+        if let Some(synced_at) = synced_at {
+            file.models_dev_sync.last_sync_at = Some(synced_at);
+            file.models_dev_sync.last_sync_error = None;
+        }
         let mut file_models = file
             .models
             .into_iter()
@@ -521,14 +533,14 @@ fn update_model_pricing_batch_inner(
 }
 
 pub fn update_model_pricing(db: &Database, entry: ModelPricingInfo) -> Result<usize, AppError> {
-    update_model_pricing_batch_inner(db, vec![entry], false)
+    update_model_pricing_batch_inner(db, vec![entry], false, None)
 }
 
 pub fn update_model_pricing_batch(
     db: &Database,
     entries: Vec<ModelPricingInfo>,
 ) -> Result<usize, AppError> {
-    update_model_pricing_batch_inner(db, entries, true)
+    update_model_pricing_batch_inner(db, entries, true, None)
 }
 
 pub fn delete_model_pricing(db: &Database, model_id: &str) -> Result<(), AppError> {
@@ -900,6 +912,53 @@ mod tests {
             let state = get_models_dev_sync_state(db).expect("read failure state");
             assert_eq!(state.config.last_sync_at, Some(456));
             assert_eq!(state.config.last_sync_error.as_deref(), Some("offline"));
+
+            save_models_dev_sync_config(db, config).expect("save stale config snapshot");
+            let state = get_models_dev_sync_state(db).expect("read preserved outcome");
+            assert_eq!(state.config.last_sync_at, Some(456));
+            assert_eq!(state.config.last_sync_error.as_deref(), Some("offline"));
+        });
+    }
+
+    #[test]
+    #[serial]
+    fn companion_catalog_applies_selected_prices_and_records_success() {
+        with_test_home(|db, _| {
+            let raw = serde_json::json!({
+                "openai": { "models": {
+                    "gpt-fixture": { "cost": { "input": 0.5 }, "release_date": "2026-01-01" },
+                    "gpt-retired": { "status": "deprecated", "cost": { "input": 1 } },
+                    "gpt-mixed": { "modalities": { "output": ["text", "audio"] }, "cost": { "input": 1 } }
+                }},
+                "relay": { "models": {
+                    "vendor/GPT-Fixture[1m]:route": {
+                        "name": "Relay Fixture",
+                        "release_date": "2026-02-01",
+                        "cost": { "input": 0.25, "output": 1, "cache_read": 0.025 }
+                    }
+                }}
+            }).to_string();
+            let catalog = catalog::read_catalog(&raw).expect("read fixture catalog");
+            assert_eq!(catalog.len(), 2);
+            save_models_dev_sync_config(
+                db,
+                ModelsDevSyncConfig {
+                    selected_model_keys: vec!["relay/vendor/GPT-Fixture[1m]:route".into()],
+                    ..Default::default()
+                },
+            ).expect("save selection");
+            let result = catalog::apply_catalog(db, &raw).expect("apply fixture prices");
+            assert_eq!(result.imported, 1);
+            assert_eq!(result.changed, 1);
+            let config = get_models_dev_sync_state(db).expect("sync state").config;
+            assert!(config.last_sync_at.is_some());
+            let conn = db.conn.lock().unwrap();
+            let price: String = conn.query_row(
+                "SELECT input_cost_per_million FROM model_pricing WHERE model_id = 'gpt-fixture'",
+                [],
+                |row| row.get(0),
+            ).expect("imported model");
+            assert_eq!(price, "0.25");
         });
     }
 

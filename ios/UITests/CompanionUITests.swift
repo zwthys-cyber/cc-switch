@@ -139,4 +139,35 @@ final class CompanionUITests: XCTestCase {
         app.buttons["保存"].tap()
         XCTAssertTrue(app.staticTexts["模型定价已保存。"].waitForExistence(timeout: 15))
     }
+
+    func testNativeModelsDevSelectsAndSyncsPricing() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-routing-ui-test"]
+        app.launch()
+
+        let pricing = app.staticTexts["模型定价"]
+        XCTAssertTrue(pricing.waitForExistence(timeout: 15))
+        pricing.tap()
+        let syncSettings = app.staticTexts["models.dev 定价同步"]
+        XCTAssertTrue(syncSettings.waitForExistence(timeout: 10))
+        syncSettings.tap()
+        let picker = app.staticTexts["选择模型"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        picker.tap()
+        let model = app.buttons["models-dev-model-fixture/extra-model"]
+        XCTAssertTrue(model.waitForExistence(timeout: 10))
+        model.tap()
+        app.navigationBars.buttons["models.dev 定价"].tap()
+
+        let save = app.buttons["models-dev-save"]
+        let update = app.buttons["models-dev-sync"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        XCTAssertFalse(update.isEnabled)
+        save.tap()
+        XCTAssertTrue(app.staticTexts["同步设置已保存。"].waitForExistence(timeout: 10))
+        update.tap()
+        app.buttons["同步定价"].tap()
+        XCTAssertTrue(app.staticTexts["已同步 1 个模型，更新 1 条定价。"].waitForExistence(timeout: 10))
+    }
+
 }

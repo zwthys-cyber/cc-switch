@@ -1,0 +1,57 @@
+{
+  "limitPerFamily": 6,
+  "providers": {
+    "anthropic": [
+      "claude-"
+    ],
+    "openai": [
+      "gpt-",
+      "o1-",
+      "o3-",
+      "o4-"
+    ],
+    "google": [
+      "gemini-"
+    ],
+    "xai": [
+      "grok-"
+    ],
+    "deepseek": [
+      "deepseek-"
+    ],
+    "alibaba": [
+      "qwen"
+    ],
+    "xiaomi": [
+      "mimo-"
+    ],
+    "longcat": [
+      "longcat-"
+    ],
+    "moonshotai": [
+      "kimi-"
+    ],
+    "minimax-cn": [
+      "minimax-m"
+    ],
+    "zai": [
+      "glm-"
+    ]
+  },
+  "nonTextMarkers": [
+    "audio",
+    "deprecated",
+    "embedding",
+    "image",
+    "moderation",
+    "realtime",
+    "transcribe",
+    "tts",
+    "video"
+  ],
+  "nonTextOutput": [
+    "audio",
+    "image",
+    "video"
+  ]
+}
