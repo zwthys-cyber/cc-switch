@@ -36,6 +36,21 @@
   font-weight: 600;
 }
 
+.mobile-connect [hidden] {
+  display: none;
+}
+
+.mobile-launch {
+  width: min(100%, 360px);
+  margin: 0 auto;
+  padding-top: 42px;
+  text-align: center;
+}
+
+.mobile-launch button + button {
+  margin-top: 10px;
+}
+
 .mobile-connect input,
 .mobile-connect button {
   box-sizing: border-box;

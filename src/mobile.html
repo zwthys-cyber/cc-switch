@@ -9,7 +9,7 @@
   <body>
     <div id="root">
       <main class="mobile-connect">
-        <form id="mobile-connect-form">
+        <form id="mobile-connect-form" hidden>
           <div class="mobile-connect-identity">
             <img src="./assets/icons/logo.svg" width="36" height="36" alt="" />
             <span>CC Switch</span>
@@ -20,8 +20,15 @@
           <input id="mobile-token" type="password" placeholder="粘贴服务器令牌" autocomplete="off" autocapitalize="off" required />
           <button type="submit">打开工作台</button>
           <p id="mobile-connect-error" role="alert" hidden></p>
-          <button id="mobile-return" type="button" hidden>返回连接设置</button>
         </form>
+        <section id="mobile-launch" class="mobile-launch">
+          <p id="mobile-launch-status" role="status">正在打开工作台…</p>
+          <div id="mobile-launch-recovery" hidden>
+            <p id="mobile-launch-error" role="alert"></p>
+            <button id="mobile-retry" type="button">重试</button>
+            <button id="mobile-return" type="button" hidden>返回连接设置</button>
+          </div>
+        </section>
       </main>
     </div>
     <script type="module" src="./mobile.ts"></script>

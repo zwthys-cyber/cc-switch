@@ -40,7 +40,7 @@ function download(file: Blob, fileName: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-const request = (token: string, path: string, args?: Args) =>
+const request = (token: string, path: string, args?: Args, signal?: AbortSignal) =>
   fetch(`/mobile-api/${path}`, {
     method: args ? "POST" : "GET",
     headers: {
@@ -51,18 +51,29 @@ const request = (token: string, path: string, args?: Args) =>
     redirect: "error",
     credentials: "omit",
     cache: "no-store",
+    signal,
   });
 
 export async function validateMobileConnection(token: string): Promise<number> {
   if (!/^[!-~]{32,256}$/.test(token)) {
     throw new Error("请输入主机提供的连接令牌。");
   }
-  const response = await request(token, "events");
-  if (response.status === 401) throw new Error("连接令牌不正确。");
-  if (!response.ok) throw new Error("主机无法连接，请重试。");
-  const settings = (await response.json()) as EventBatch;
-  document.documentElement.dataset.mobileHost = settings.platform;
-  return settings.sequence;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await request(token, "events", undefined, controller.signal);
+    if (response.status === 401) throw new Error("连接令牌不正确。");
+    if (!response.ok) throw new Error("主机无法连接，请重试。");
+    const settings = (await response.json()) as EventBatch;
+    document.documentElement.dataset.mobileHost = settings.platform;
+    return settings.sequence;
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error("连接主机超时，请重试。");
+    if (error instanceof TypeError) throw new Error("主机无法连接，请重试。");
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export function installMobileTransport(token: string, initialSequence: number) {

@@ -5,9 +5,18 @@ const form = document.querySelector<HTMLFormElement>("#mobile-connect-form");
 const token = document.querySelector<HTMLInputElement>("#mobile-token");
 const error = document.querySelector<HTMLParagraphElement>("#mobile-connect-error");
 const host = document.querySelector<HTMLElement>("#mobile-host");
-const native = window as Window & { __ccSwitchNativeToken?: string };
+const launch = document.querySelector<HTMLElement>("#mobile-launch");
+const launchStatus = document.querySelector<HTMLElement>("#mobile-launch-status");
+const launchRecovery = document.querySelector<HTMLElement>("#mobile-launch-recovery");
+const launchError = document.querySelector<HTMLElement>("#mobile-launch-error");
+const returnButton = document.querySelector<HTMLButtonElement>("#mobile-return");
+const native = window as Window & {
+  __ccSwitchNativeToken?: string;
+  webkit?: { messageHandlers?: { ccSwitchWorkspace?: { postMessage(action: string): void } } };
+};
 const nativeToken = native.__ccSwitchNativeToken;
 delete native.__ccSwitchNativeToken;
+const bridge = native.webkit?.messageHandlers?.ccSwitchWorkspace;
 if (host) host.textContent = window.location.host;
 
 const viewport = window.visualViewport;
@@ -30,10 +39,8 @@ async function connect(secret: string) {
   const original = button.textContent;
   button.textContent = "正在连接…";
   try {
-    const sequence = await validateMobileConnection(secret);
+    await openWorkspace(secret);
     token.value = "";
-    installMobileTransport(secret, sequence);
-    await import("./main");
   } catch (reason) {
     error.textContent =
       reason instanceof Error ? reason.message : "连接失败，请检查主机。";
@@ -43,18 +50,37 @@ async function connect(secret: string) {
   }
 }
 
+async function openWorkspace(secret: string) {
+  const sequence = await validateMobileConnection(secret);
+  installMobileTransport(secret, sequence);
+  await import("./main");
+}
+
+async function openFromApp() {
+  try {
+    if (!nativeToken) throw new Error("未收到连接令牌，请返回连接设置。");
+    await openWorkspace(nativeToken);
+  } catch (reason) {
+    if (launchStatus) launchStatus.hidden = true;
+    if (launchError) launchError.textContent =
+      reason instanceof Error ? reason.message : "打开工作台失败，请重试。";
+    if (launchRecovery) launchRecovery.hidden = false;
+    if (returnButton) returnButton.hidden = !bridge;
+  }
+}
+
 form?.addEventListener("submit", (event) => {
   event.preventDefault();
   if (token) void connect(token.value.trim());
 });
-if (nativeToken) void connect(nativeToken);
-
-document.querySelector("#mobile-return")?.addEventListener("click", () => {
-  const browser = window as Window & {
-    webkit?: { messageHandlers?: { ccSwitchWorkspace?: { postMessage(action: string): void } } };
-  };
-  browser.webkit?.messageHandlers?.ccSwitchWorkspace?.postMessage("manage");
+returnButton?.addEventListener("click", () => bridge?.postMessage("manage"));
+document.querySelector("#mobile-retry")?.addEventListener("click", () => {
+  window.location.reload();
 });
-if ("webkit" in window && nativeToken) {
-  document.querySelector<HTMLElement>("#mobile-return")?.removeAttribute("hidden");
+
+if (bridge || nativeToken !== undefined) {
+  void openFromApp();
+} else {
+  if (launch) launch.hidden = true;
+  if (form) form.hidden = false;
 }

@@ -131,8 +131,30 @@ try {
   assert.deepEqual(received.map(({ messages }) => messages.map(({ role }) => role)), [["user"], ["user", "assistant", "user"]]);
   await page.screenshot({ path: "workspace-screenshots/chat.png" });
 
-  await page.addInitScript((secret) => Object.defineProperty(window, "__ccSwitchNativeToken", { configurable: true, value: secret }), token);
+  await page.addInitScript((secret) => {
+    Object.defineProperty(window, "__ccSwitchNativeToken", { configurable: true, value: secret });
+    Object.defineProperty(window, "webkit", { value: { messageHandlers: {
+      ccSwitchWorkspace: { postMessage(action) { document.documentElement.dataset.nativeAction = action; } },
+    } } });
+  }, token);
+  let releaseHandshake;
+  const pendingHandshake = new Promise((resolve) => { releaseHandshake = resolve; });
+  await page.route("**/mobile-api/events", async (route) => {
+    await pendingHandshake;
+    await route.fulfill({ status: 401 });
+  }, { times: 1 });
   await page.reload();
+  try {
+    await page.getByRole("status").getByText("正在打开工作台…").waitFor();
+    assert.equal(await page.locator("#mobile-token").isVisible(), false);
+  } finally {
+    releaseHandshake();
+  }
+  await page.getByRole("alert").getByText("连接令牌不正确。").waitFor();
+  assert.equal(await page.locator("#mobile-token").isVisible(), false);
+  await page.getByRole("button", { name: "返回连接设置" }).click();
+  assert.equal(await page.locator("html").getAttribute("data-native-action"), "manage");
+  await page.getByRole("button", { name: "重试", exact: true }).click();
   await tabs.waitFor();
   await page.getByText("测试回复", { exact: true }).nth(1).waitFor();
   assert.equal(await page.evaluate(() => "__ccSwitchNativeToken" in window), false);
