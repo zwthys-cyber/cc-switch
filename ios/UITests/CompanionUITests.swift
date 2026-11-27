@@ -93,4 +93,23 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(status.waitForExistence(timeout: 10))
         XCTAssertEqual(status.value as? String, "202")
     }
+
+    func testNativeSkillRepositoryDiscoveryAndInstall() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-skills-ui-test"]
+        app.launch()
+        let repository = app.staticTexts["sample/native-skills"]
+        XCTAssertTrue(repository.waitForExistence(timeout: 15))
+        repository.tap()
+        let skill = app.staticTexts["Fixture Skill"]
+        XCTAssertTrue(skill.waitForExistence(timeout: 15))
+        skill.tap()
+        let install = app.buttons["安装"]
+        XCTAssertTrue(install.waitForExistence(timeout: 10))
+        install.tap()
+        let confirm = app.alerts.buttons["安装"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["已安装「Fixture Skill」。"].waitForExistence(timeout: 15))
+    }
 }

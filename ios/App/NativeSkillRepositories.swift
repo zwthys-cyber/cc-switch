@@ -335,3 +335,14 @@ private struct WorkspaceSkillRepoTokens: View {
         }
     }
 }
+
+#if DEBUG
+@MainActor
+struct NativeSkillsPreview: View {
+    private let api = nativeFixtureAPI(host: "skills.example.test")
+
+    var body: some View {
+        NavigationStack { WorkspaceSkillRepositories(api: api, onInstalled: {}) }
+    }
+}
+#endif

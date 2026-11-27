@@ -13,6 +13,8 @@ struct CompanionApp: App {
                 NativePresetPreview()
             } else if ProcessInfo.processInfo.arguments.contains("--native-usage-ui-test") {
                 NativeUsagePreview(service: PreviewService())
+            } else if ProcessInfo.processInfo.arguments.contains("--native-skills-ui-test") {
+                NativeSkillsPreview()
             } else {
                 WorkspaceConnectionScreen()
             }

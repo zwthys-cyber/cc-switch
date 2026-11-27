@@ -8,12 +8,7 @@ struct NativeUsagePreview: View {
 
     init(service: any NativeWorkspaceService) {
         self.service = service
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [UsageFixtureProtocol.self]
-        api = NativeWorkspaceAPI(connection: .init(
-            url: URL(string: "https://usage.example.test")!,
-            token: String(repeating: "a", count: 32)
-        ), configuration: configuration)
+        api = nativeFixtureAPI(host: "usage.example.test")
     }
 
     var body: some View {
@@ -21,15 +16,27 @@ struct NativeUsagePreview: View {
     }
 }
 
-private final class UsageFixtureProtocol: URLProtocol {
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "usage.example.test" }
+@MainActor
+func nativeFixtureAPI(host: String) -> NativeWorkspaceAPI {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [WorkspaceFixtureProtocol.self]
+    return NativeWorkspaceAPI(connection: .init(
+        url: URL(string: "https://" + host)!,
+        token: String(repeating: "a", count: 32)
+    ), configuration: configuration)
+}
+
+private final class WorkspaceFixtureProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool {
+        ["usage.example.test", "skills.example.test"].contains(request.url?.host ?? "")
+    }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         guard let url = request.url, let client,
               let body = readBody(), let params = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
               let command = params["command"] as? String,
-              let result = fixture(for: command),
+              let result = fixture(for: command, args: params["args"] as? [String: Any] ?? [:]),
               let data = try? JSONSerialization.data(withJSONObject: ["value": result]),
               let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                                              headerFields: ["Content-Type": "application/json"]) else {
@@ -59,7 +66,7 @@ private final class UsageFixtureProtocol: URLProtocol {
         }
     }
 
-    private func fixture(for command: String) -> Any? {
+    private func fixture(for command: String, args: [String: Any]) -> Any? {
         switch command {
         case "get_usage_summary":
             return ["totalRequests": 12, "totalCost": "0.42", "totalInputTokens": 75, "totalOutputTokens": 42,
@@ -78,6 +85,30 @@ private final class UsageFixtureProtocol: URLProtocol {
                 "statusCode": 202, "createdAt": 1_795_218_000, "dataSource": "proxy",
             ]
             return ["data": [entry], "total": 1] as [String: Any]
+        case "get_skill_repos":
+            return [["host": "github.com", "owner": "sample", "name": "native-skills",
+                     "branch": "main", "enabled": true]] as [[String: Any]]
+        case "discover_repo_skills":
+            guard args["owner"] as? String == "sample", args["name"] as? String == "native-skills" else { return nil }
+            let skill = [
+                "key": "sample/native-skills:fixture",
+                "name": "Fixture Skill",
+                "description": "A skill for the native UI fixture.",
+                "directory": "fixture",
+                "repoHost": "github.com",
+                "repoOwner": "sample",
+                "repoName": "native-skills",
+                "repoBranch": "main",
+            ]
+            return ["skills": [skill], "failures": []] as [String: Any]
+        case "get_installed_skills":
+            return [] as [[String: String]]
+        case "install_skill_unified":
+            guard args["currentApp"] as? String == "codex",
+                  let skill = args["skill"] as? [String: String],
+                  skill["key"] == "sample/native-skills:fixture",
+                  skill["repoOwner"] == "sample", skill["directory"] == "fixture" else { return nil }
+            return ["id": "sample/native-skills:fixture", "name": "Fixture Skill"]
         default:
             return nil
         }
