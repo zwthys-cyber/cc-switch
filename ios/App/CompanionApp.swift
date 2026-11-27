@@ -15,6 +15,8 @@ struct CompanionApp: App {
                 NativeUsagePreview(service: PreviewService())
             } else if ProcessInfo.processInfo.arguments.contains("--native-skills-ui-test") {
                 NativeSkillsPreview()
+            } else if ProcessInfo.processInfo.arguments.contains("--native-routing-ui-test") {
+                NativeRoutingPreview()
             } else {
                 WorkspaceConnectionScreen()
             }

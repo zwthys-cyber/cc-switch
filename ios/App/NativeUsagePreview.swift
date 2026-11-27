@@ -28,7 +28,7 @@ func nativeFixtureAPI(host: String) -> NativeWorkspaceAPI {
 
 private final class WorkspaceFixtureProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool {
-        ["usage.example.test", "skills.example.test"].contains(request.url?.host ?? "")
+        ["usage.example.test", "skills.example.test", "routing.example.test"].contains(request.url?.host ?? "")
     }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
@@ -109,8 +109,54 @@ private final class WorkspaceFixtureProtocol: URLProtocol {
                   skill["key"] == "sample/native-skills:fixture",
                   skill["repoOwner"] == "sample", skill["directory"] == "fixture" else { return nil }
             return ["id": "sample/native-skills:fixture", "name": "Fixture Skill"]
+        case "get_app_mode":
+            guard args["appType"] as? String == "claude" else { return nil }
+            return ["mode": "stack", "routeProviderId": "fixture-primary", "directProviderId": "fixture-primary"]
+        case "get_providers":
+            guard args["app"] as? String == "claude" else { return nil }
+            return [
+                "fixture-primary": ["id": "fixture-primary", "name": "Primary Fixture"],
+                "fixture-backup": ["id": "fixture-backup", "name": "Backup Fixture"],
+            ]
+        case "get_proxy_stack":
+            let members: [[String: Any]] = [
+                ["providerId": "fixture-primary", "modelIds": ["fixture-default-model"], "route": true],
+                ["providerId": "fixture-backup", "modelIds": ["fixture-backup-model"], "route": false],
+            ]
+            return ["active": true, "members": members] as [String: Any]
+        case "get_auto_failover_enabled":
+            return false
+        case "get_failover_queue":
+            return [] as [[String: Any]]
+        case "get_model_pricing":
+            return [[
+                "modelId": "fixture-pricing", "displayName": "Fixture Pricing",
+                "inputCostPerMillion": "0.125", "outputCostPerMillion": "0.25",
+                "cacheReadCostPerMillion": "0.01", "cacheCreationCostPerMillion": "0.05",
+            ]]
+        case "update_model_pricing":
+            guard args["modelId"] as? String == "fixture-pricing",
+                  (args["displayName"] as? String)?.contains("Revised") == true,
+                  args["inputCost"] as? String == "0.125",
+                  args["outputCost"] as? String == "0.25" else { return nil }
+            return NSNull()
         default:
             return nil
+        }
+    }
+}
+
+@MainActor
+struct NativeRoutingPreview: View {
+    private let api = nativeFixtureAPI(host: "routing.example.test")
+
+    var body: some View {
+        NavigationStack {
+            List {
+                NavigationLink("路由与聚合") { WorkspaceRouting(api: api, tool: .claude, onChanged: {}) }
+                NavigationLink("模型定价") { WorkspaceModelPricing(api: api) }
+            }
+            .navigationTitle("主机管理")
         }
     }
 }

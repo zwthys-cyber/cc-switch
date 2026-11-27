@@ -112,4 +112,31 @@ final class CompanionUITests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(app.staticTexts["已安装「Fixture Skill」。"].waitForExistence(timeout: 15))
     }
+
+    func testNativeRoutingShowsStackModelsAndSavesPricing() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-routing-ui-test"]
+        app.launch()
+        let routing = app.staticTexts["路由与聚合"]
+        XCTAssertTrue(routing.waitForExistence(timeout: 15))
+        routing.tap()
+        let member = app.staticTexts["Backup Fixture"]
+        XCTAssertTrue(member.waitForExistence(timeout: 15))
+        member.tap()
+        XCTAssertTrue(app.staticTexts["fixture-backup-model"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons["主机管理"].tap()
+
+        let pricing = app.staticTexts["模型定价"]
+        XCTAssertTrue(pricing.waitForExistence(timeout: 10))
+        pricing.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fixture Pricing")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        row.tap()
+        let name = app.textFields["model-price-display-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText(" Revised")
+        app.buttons["保存"].tap()
+        XCTAssertTrue(app.staticTexts["模型定价已保存。"].waitForExistence(timeout: 15))
+    }
 }

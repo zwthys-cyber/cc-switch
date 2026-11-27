@@ -193,6 +193,7 @@ struct WorkspaceModelPricing: View {
                             LabeledContent("模型 ID", value: draft.price.modelId)
                         }
                         TextField("显示名称", text: $draft.price.displayName)
+                            .accessibilityIdentifier("model-price-display-name")
                     }
                     Section("USD / 百万 Token") {
                         amount("输入", $draft.price.inputCostPerMillion)
