@@ -101,6 +101,30 @@ assert(Array.isArray((await command("get_skill_repo_tokens")).hosts));
 assert(Array.isArray(await command("get_skill_backups")));
 assert(Array.isArray(await command("scan_unmanaged_skills")));
 
+const mcpFixture = {
+  id: "iphone-mcp-fixture", name: "iPhone MCP Fixture", apps: {},
+  server: { type: "stdio", command: "cc-switch-iphone-fixture-no-executable", args: [] },
+};
+await command("upsert_mcp_server", { server: mcpFixture });
+const checkStart = await invoke("start_mcp_connectivity_checks", {
+  serverIds: [mcpFixture.id], onResult: "__CHANNEL__:1801",
+});
+assert.equal(checkStart.status, 200);
+const checkBatch = await checkStart.json();
+const checkChannel = checkBatch.background["1801"];
+assert.equal(typeof checkChannel, "number");
+let checkResult;
+for (let attempt = 0; attempt < 30 && !checkResult; attempt++) {
+  const response = await fetch(`${base}/mobile-api/channels/${checkChannel}`, { headers });
+  assert.equal(response.status, 200);
+  const events = await response.json();
+  checkResult = events.find(({ message }) => message.serverId === mcpFixture.id)?.message;
+  if (!checkResult) await new Promise((resolve) => setTimeout(resolve, 250));
+}
+assert.deepEqual(checkResult, { serverId: mcpFixture.id, status: "failed" });
+await command("cancel_mcp_connectivity_checks", { batchId: checkBatch.value });
+assert.equal(await command("delete_mcp_server", { id: mcpFixture.id }), true);
+
 const settings = await command("get_settings");
 await command("save_settings", { settings: {
   ...settings, language: "en", firstRunNoticeConfirmed: true,

@@ -340,6 +340,45 @@ final class NativeWorkspaceAPI: NativeWorkspaceService {
         return try JSONDecoder().decode(Reply<Value>.self, from: data).value
     }
 
+    func checkMCPServer(_ id: String) async throws -> WorkspaceMCPStatus {
+        struct Batch: Decodable {
+            let value: String
+            let background: [String: UInt32]
+        }
+        struct Result: Decodable {
+            struct Check: Decodable {
+                let serverId: String
+                let status: WorkspaceMCPStatus
+            }
+            let message: Check
+        }
+        let clientChannel = UInt32.random(in: 1...UInt32.max)
+        let start = try await invokeData("start_mcp_connectivity_checks", args: [
+            "serverIds": [id], "onResult": "__CHANNEL__:\(clientChannel)",
+        ])
+        let batch = try JSONDecoder().decode(Batch.self, from: start)
+        defer {
+            Task {
+                let _: HostEmptyResult? = try? await self.invoke("cancel_mcp_connectivity_checks", args: ["batchId": batch.value])
+            }
+        }
+        guard let channel = batch.background[String(clientChannel)] else { throw NativeWorkspaceError.invalidResponse }
+        var request = try makeRequest("channels/\(channel)")
+        request.timeoutInterval = 8
+        let deadline = ContinuousClock.now + .seconds(75)
+        while ContinuousClock.now < deadline {
+            try Task.checkCancellation()
+            let (data, response) = try await session.data(for: request)
+            try check(response)
+            let results = try JSONDecoder().decode([Result].self, from: data)
+            if let matching = results.first(where: { $0.message.serverId == id }) {
+                return matching.message.status
+            }
+            try await Task.sleep(for: .milliseconds(750))
+        }
+        throw URLError(.timedOut)
+    }
+
     func providerRecord(_ id: String, app: String) async throws -> [String: Any] {
         try await record(id, in: "get_providers", args: ["app": app])
     }
@@ -425,6 +464,10 @@ final class NativeWorkspaceAPI: NativeWorkspaceService {
     private struct ProviderName: Decodable { let name: String }
     private struct SwitchResult: Decodable {}
     private struct BackupResult: Decodable { let success: Bool }
+}
+
+enum WorkspaceMCPStatus: String, Decodable {
+    case connected, authRequired, failed
 }
 
 struct SkillImportResult: Decodable {

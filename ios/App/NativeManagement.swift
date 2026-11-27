@@ -104,6 +104,11 @@ private struct WorkspaceIntegrations: View {
     @State private var importingSkills = false
     @State private var skillMessage: String?
     @State private var confirmingSkillSync = false
+    @State private var mcpCheck: Task<Void, Never>?
+    @State private var checkingMCPID: String?
+    @State private var mcpStatus: [String: WorkspaceMCPStatus] = [:]
+    @State private var confirmingMCPSync = false
+    @State private var mcpMessage: String?
 
     var body: some View {
         List {
@@ -111,6 +116,7 @@ private struct WorkspaceIntegrations: View {
                 Section {
                     Button("添加 MCP 服务器", systemImage: "plus") { editingMCP = .new }
                     Button("从主机应用导入", systemImage: "arrow.down.doc") { Task { await importMCP() } }
+                    Button("重新同步到应用", systemImage: "arrow.triangle.2.circlepath") { confirmingMCPSync = true }
                 }
                 .disabled(updating)
             } else {
@@ -118,6 +124,7 @@ private struct WorkspaceIntegrations: View {
             }
             if let error { WorkspaceLoadError(message: error, retry: load) }
             if let skillMessage { Text(skillMessage).font(.footnote).foregroundStyle(.secondary) }
+            if let mcpMessage { Text(mcpMessage).font(.footnote).foregroundStyle(.secondary) }
             if let entries {
                 if entries.isEmpty, error == nil {
                     ContentUnavailableView("暂无\(kind.title)", systemImage: "tray")
@@ -135,6 +142,7 @@ private struct WorkspaceIntegrations: View {
                             .disabled(updating)
                         }
                         if kind == .mcp {
+                            mcpCheckControl(item)
                             Button("编辑服务器", systemImage: "pencil") { Task { await editMCP(item) } }
                                 .disabled(updating)
                             Button("删除服务器", role: .destructive) { removingMCP = item }
@@ -151,6 +159,7 @@ private struct WorkspaceIntegrations: View {
         .navigationTitle(kind.title)
         .searchable(text: $search)
         .task { await load() }
+        .onDisappear { mcpCheck?.cancel() }
         .refreshable { await load() }
         .sheet(item: $editingMCP) { draft in
             WorkspaceMCPEditor(api: api, draft: draft, onSaved: load)
@@ -179,6 +188,64 @@ private struct WorkspaceIntegrations: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("按当前 Skills 启用状态更新主机上各应用的配置。")
+        }
+        .alert("重新同步 MCP？", isPresented: $confirmingMCPSync) {
+            Button("同步") { Task { await resyncMCP() } }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("按当前 MCP 启用状态更新主机上各应用的配置。")
+        }
+    }
+
+    @ViewBuilder
+    private func mcpCheckControl(_ entry: Entry) -> some View {
+        if checkingMCPID == entry.id {
+            ProgressView("正在检查连接")
+            Button("停止检测") { mcpCheck?.cancel() }
+        } else {
+            if let status = mcpStatus[entry.id] {
+                switch status {
+                case .connected: Label("连接成功", systemImage: "checkmark.circle").foregroundStyle(.green)
+                case .authRequired: Label("服务可达，需要授权", systemImage: "key").foregroundStyle(.secondary)
+                case .failed: Label("未能连接", systemImage: "exclamationmark.circle").foregroundStyle(.secondary)
+                }
+            }
+            Button("测试连接", systemImage: "bolt.horizontal.circle") { startMCPCheck(entry) }
+                .disabled(updating || mcpCheck != nil)
+        }
+    }
+
+    private func startMCPCheck(_ entry: Entry) {
+        guard mcpCheck == nil else { return }
+        checkingMCPID = entry.id
+        mcpStatus.removeValue(forKey: entry.id)
+        mcpCheck = Task {
+            defer { checkingMCPID = nil; mcpCheck = nil }
+            do {
+                let result = try await api.checkMCPServer(entry.id)
+                if !Task.isCancelled { mcpStatus[entry.id] = result }
+            } catch {
+                if !Task.isCancelled { mcpStatus[entry.id] = .failed }
+            }
+        }
+    }
+
+    private func resyncMCP() async {
+        struct Outcome: Decodable {
+            let app: String
+            let ok: Bool
+        }
+        guard !updating else { return }
+        updating = true
+        mcpMessage = nil
+        defer { updating = false }
+        do {
+            let results: [Outcome] = try await api.invoke("resync_mcp_to_apps")
+            let names = results.filter { !$0.ok }.map { WorkspaceTool(rawValue: $0.app)?.title ?? $0.app }
+            mcpMessage = names.isEmpty ? "MCP 已同步到主机应用。" : "未能同步到 \(names.joined(separator: "、"))。"
+            await load()
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
         }
     }
 
