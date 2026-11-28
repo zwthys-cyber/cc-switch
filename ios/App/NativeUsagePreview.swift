@@ -94,7 +94,25 @@ private final class WorkspaceFixtureProtocol: URLProtocol {
         case "get_usage_summary":
             return ["totalRequests": 12, "totalCost": "0.42", "totalInputTokens": 75, "totalOutputTokens": 42,
                     "totalCacheReadTokens": 25, "successRate": 100] as [String: Any]
+        case "get_usage_first_date":
+            return "2000-01-01"
         case "get_usage_trends":
+            if let start = args["startDate"] as? Double, let end = args["endDate"] as? Double,
+               end - start > 31 * 24 * 60 * 60 {
+                let calendar = Calendar(identifier: .gregorian)
+                let from = Date(timeIntervalSince1970: start)
+                guard let month = calendar.date(byAdding: .day, value: 2, to: from) else { return nil }
+                let key = DateFormatter()
+                key.calendar = calendar
+                key.locale = Locale(identifier: "en_US_POSIX")
+                key.timeZone = calendar.timeZone
+                key.dateFormat = "yyyy-MM-dd"
+                return [[
+                    "date": key.string(from: month), "requestCount": 11, "totalCost": "0.50",
+                    "totalTokens": 150, "totalInputTokens": 60,
+                    "totalCacheCreationTokens": 5, "totalCacheReadTokens": 35,
+                ]] as [[String: Any]]
+            }
             return [["date": "2026-11-20", "requestCount": 5, "totalCost": "0.14", "totalTokens": 80],
                     ["date": "2026-11-21", "requestCount": 7, "totalCost": "0.28", "totalTokens": 62]] as [[String: Any]]
         case "get_provider_stats":
