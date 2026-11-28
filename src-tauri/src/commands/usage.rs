@@ -378,6 +378,15 @@ pub fn get_session_usage_last_sync() -> Option<i64> {
     crate::services::session_usage::last_sync_completed_at()
 }
 
+#[tauri::command]
+pub async fn set_session_auto_sync_enabled(enabled: bool) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::settings::set_session_auto_sync_enabled(enabled)
+    })
+    .await
+    .map_err(|error| AppError::Message(error.to_string()))?
+}
+
 /// Codex reset 成功后，无论重导是否导入新行或返回错误，都必须通知前端刷新。
 /// 调用方应只在 reset 成功后调用，避免把未发生的数据变更误报为重建完成。
 fn finish_codex_rebuild(

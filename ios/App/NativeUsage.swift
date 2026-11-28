@@ -27,19 +27,19 @@ struct NativeUsageScreen: View {
         case requests = "请求", tokens = "Token", cost = "费用"
         var id: Self { self }
 
-        func value(for day: Day) -> Double {
+        func value(for day: Day, display: UsageDisplayPreferences) -> Double {
             switch self {
             case .requests: Double(day.requestCount)
             case .tokens: Double(day.totalTokens)
-            case .cost: Double(day.totalCost).flatMap { $0.isFinite ? $0 : nil } ?? 0
+            case .cost: display.amount(day.totalCost).map { NSDecimalNumber(decimal: $0).doubleValue } ?? 0
             }
         }
 
-        func spokenValue(for day: Day) -> String {
+        func spokenValue(for day: Day, display: UsageDisplayPreferences) -> String {
             switch self {
             case .requests: day.requestCount.formatted() + " 次请求"
             case .tokens: day.totalTokens.formatted() + " Token"
-            case .cost: day.totalCost + " USD"
+            case .cost: display.money(day.totalCost)
             }
         }
     }
@@ -105,6 +105,14 @@ struct NativeUsageScreen: View {
     private struct SyncReport: Decodable {
         let imported: Int
         let errors: [String]
+        let suspectedDuplicates: Int?
+        let deferredFiles: Int?
+    }
+
+    private struct ScanSettings: Decodable { let sessionAutoSyncEnabled: Bool }
+    private struct RateSelection: Equatable {
+        let currency: UsageDisplayPreferences.Currency
+        let source: UsageDisplayPreferences.RateSource
     }
 
     let service: any NativeWorkspaceService
@@ -127,6 +135,25 @@ struct NativeUsageScreen: View {
     @State private var syncing = false
     @State private var syncMessage: String?
 
+    @State private var showingSettings = false
+    @State private var autoScan: Bool?
+    @State private var lastScan: Date?
+    @State private var scanStatusError: String?
+    @State private var refreshingRates = false
+    @State private var rateError: String?
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("nativeUsage.display") private var displayData = Data()
+    @AppStorage("nativeUsage.scanInterval") private var scanInterval = 60
+
+    private var displayPreferences: Binding<UsageDisplayPreferences> {
+        Binding(
+            get: { (try? JSONDecoder().decode(UsageDisplayPreferences.self, from: displayData)) ?? UsageDisplayPreferences() },
+            set: { if let data = try? JSONEncoder().encode($0) { displayData = data } }
+        )
+    }
+
+    private var display: UsageDisplayPreferences { displayPreferences.wrappedValue }
+
     var body: some View {
         List {
             if api != nil {
@@ -147,8 +174,40 @@ struct NativeUsageScreen: View {
             }
         }
         .navigationTitle("用量")
+        .toolbar {
+            if api != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("设置") { showingSettings = true }
+                        .accessibilityIdentifier("usage-settings")
+                }
+            }
+        }
+        .sheet(isPresented: $showingSettings) {
+            if let api {
+                WorkspaceUsageSettings(
+                    api: api, display: displayPreferences, scanInterval: $scanInterval,
+                    autoScan: autoScan, lastScan: lastScan, scanStatusError: scanStatusError,
+                    operationMessage: syncMessage, busy: syncing, refreshingRates: refreshingRates,
+                    rateError: rateError, onLoadScanStatus: loadScanStatus, onToggleAutoScan: setAutoScan,
+                    onSync: { await sync() }, onRebuild: { await sync(rebuild: true) },
+                    onRefreshRates: refreshRates
+                )
+                .task { await loadScanStatus() }
+            }
+        }
         .task(id: selection) { await load() }
-        .refreshable { await load() }
+        .task(id: scenePhase) { if scenePhase == .active { await loadScanStatus() } }
+        .task(id: autoScan == true && !showingSettings && scenePhase == .active ? scanInterval : nil) {
+            await scanWhileVisible()
+        }
+        .task(id: RateSelection(currency: display.currency, source: display.rateSource)) {
+            rateError = nil
+            if display.refreshDue { await refreshRates() }
+        }
+        .refreshable {
+            await load()
+            await loadScanStatus()
+        }
     }
 
     private var filters: some View {
@@ -195,7 +254,11 @@ struct NativeUsageScreen: View {
                 if let rate = summary.successRate {
                     LabeledContent("成功率", value: (rate / 100).formatted(.percent.precision(.fractionLength(1))))
                 }
-                LabeledContent("费用（USD）", value: summary.totalCost)
+                LabeledContent("费用", value: display.money(summary.totalCost))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("费用")
+                    .accessibilityValue(display.money(summary.totalCost))
+                    .accessibilityIdentifier("usage-total-cost")
             }
         }
         if let trendError {
@@ -208,11 +271,40 @@ struct NativeUsageScreen: View {
                 .pickerStyle(.segmented)
                 let stride = max(1, (days.count + 4) / 5)
                 let ticks = days.enumerated().compactMap { index, day in index.isMultiple(of: stride) ? day.date : nil }
+                let preferences = display
                 Chart(days) { day in
-                    BarMark(x: .value("日期", day.date), y: .value(metric.rawValue, metric.value(for: day)))
-                        .foregroundStyle(Color.indigo.gradient)
-                        .accessibilityLabel(Text(day.date))
-                        .accessibilityValue(Text(metric.spokenValue(for: day)))
+                    let x = PlottableValue.value("日期", day.date)
+                    let y = PlottableValue.value(metric.rawValue, metric.value(for: day, display: preferences))
+                    switch preferences.chartStyle {
+                    case .bars:
+                        BarMark(x: x, y: y)
+                            .foregroundStyle(Color.indigo.gradient)
+                            .accessibilityLabel(Text(day.date))
+                            .accessibilityValue(Text(metric.spokenValue(for: day, display: preferences)))
+                    case .area:
+                        AreaMark(x: x, y: y)
+                            .foregroundStyle(Color.indigo.opacity(0.2).gradient)
+                            .accessibilityHidden(true)
+                        LineMark(x: x, y: y)
+                            .foregroundStyle(Color.indigo)
+                            .accessibilityLabel(Text(day.date))
+                            .accessibilityValue(Text(metric.spokenValue(for: day, display: preferences)))
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks { tick in
+                        AxisGridLine()
+                        AxisTick()
+                        AxisValueLabel {
+                            if let value = tick.as(Double.self) {
+                                if metric == .cost {
+                                    Text("\(preferences.currency.rawValue) \(value.formatted())")
+                                } else {
+                                    Text(value.formatted())
+                                }
+                            }
+                        }
+                    }
                 }
                 .chartXAxis {
                     AxisMarks(values: ticks) { value in
@@ -225,19 +317,7 @@ struct NativeUsageScreen: View {
                 .frame(height: 180)
             }
         }
-        if let api {
-            Section("主机会话") {
-                Button("同步会话用量", systemImage: "arrow.triangle.2.circlepath") { Task { await sync() } }
-                    .disabled(syncing)
-                if syncing { ProgressView("正在同步") }
-                if let syncMessage { Text(syncMessage).font(.footnote).foregroundStyle(.secondary) }
-            }
-            Section {
-                NavigationLink {
-                    WorkspaceModelPricing(api: api)
-                } label: { Label("模型定价", systemImage: "dollarsign.circle") }
-            }
-        }
+
     }
 
     private var providerRows: some View {
@@ -305,7 +385,7 @@ struct NativeUsageScreen: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).foregroundStyle(.primary).font(.body.weight(.medium))
             if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
-            Text("\(requests.formatted()) 次请求 · \(tokens.formatted()) Token · USD \(cost)")
+            Text("\(requests.formatted()) 次请求 · \(tokens.formatted()) Token · \(display.money(cost))")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -330,7 +410,7 @@ struct NativeUsageScreen: View {
                 LabeledContent("缓存命中 Token", value: item.cacheReadTokens.formatted())
                 LabeledContent("耗时", value: item.latencyMs.formatted() + " ms")
                 if let first = item.firstTokenMs { LabeledContent("首字耗时", value: first.formatted() + " ms") }
-                LabeledContent("费用（USD）", value: item.totalCostUsd)
+                LabeledContent("费用", value: display.money(item.totalCostUsd))
             }
         }
         .navigationTitle("请求详情")
@@ -429,18 +509,92 @@ struct NativeUsageScreen: View {
         }
     }
 
-    private func sync() async {
+    private func loadScanStatus() async {
+        guard let api else { return }
+        do {
+            let settings: ScanSettings = try await api.invoke("get_settings")
+            guard !Task.isCancelled else { return }
+            autoScan = settings.sessionAutoSyncEnabled
+            scanStatusError = nil
+        } catch {
+            if !Task.isCancelled { scanStatusError = error.localizedDescription }
+        }
+        await updateLastScan(api)
+    }
+
+    private func updateLastScan(_ api: NativeWorkspaceAPI) async {
+        do {
+            let stamp: Int64? = try await api.invoke("get_session_usage_last_sync")
+            guard !Task.isCancelled else { return }
+            lastScan = stamp.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+        } catch {
+            // A transient status read should keep the last known scan time visible.
+        }
+    }
+
+    private func setAutoScan(_ enabled: Bool) async {
         guard let api, !syncing else { return }
         syncing = true
         defer { syncing = false }
         do {
-            let report: SyncReport = try await api.invoke("sync_session_usage")
-            syncMessage = report.errors.isEmpty
-                ? "已导入 \(report.imported) 条记录。"
-                : "已导入 \(report.imported) 条记录，\(report.errors.count) 项未能同步。"
-            await load()
+            let _: HostEmptyResult = try await api.invoke("set_session_auto_sync_enabled", args: ["enabled": enabled])
+            autoScan = enabled
+            scanStatusError = nil
         } catch {
-            if !Task.isCancelled { syncMessage = error.localizedDescription }
+            scanStatusError = error.localizedDescription
+        }
+    }
+
+    private func scanWhileVisible() async {
+        guard api != nil, autoScan == true, !showingSettings, scenePhase == .active else { return }
+        let interval = [5, 10, 30, 60].contains(scanInterval) ? scanInterval : 60
+        while !Task.isCancelled {
+            if lastScan.map({ Date().timeIntervalSince($0) >= Double(interval) }) ?? true {
+                await sync(silent: true)
+            }
+            do {
+                try await Task.sleep(for: .seconds(interval))
+            } catch {
+                return
+            }
+        }
+    }
+
+    private func sync(rebuild: Bool = false, silent: Bool = false) async {
+        guard let api, !syncing, !Task.isCancelled else { return }
+        syncing = true
+        if !silent { syncMessage = nil }
+        defer { syncing = false }
+        do {
+            let report: SyncReport = try await api.invoke(rebuild ? "rebuild_codex_usage" : "sync_session_usage")
+            guard !Task.isCancelled else { return }
+            if rebuild {
+                syncMessage = "已重建 Codex 用量，导入 \(report.imported) 条，错误 \(report.errors.count) 项，疑似重复 \(report.suspectedDuplicates ?? 0) 条，暂缓 \(report.deferredFiles ?? 0) 个文件。"
+            } else if !silent {
+                syncMessage = report.errors.isEmpty
+                    ? "已导入 \(report.imported) 条记录。"
+                    : "已导入 \(report.imported) 条记录，\(report.errors.count) 项未能同步。"
+            }
+            await updateLastScan(api)
+            if rebuild || !silent || report.imported > 0 { await load() }
+        } catch {
+            if !silent, !Task.isCancelled { syncMessage = error.localizedDescription }
+        }
+    }
+
+    private func refreshRates() async {
+        guard let api, display.currency != .USD, display.rateSource == .automatic, !refreshingRates else { return }
+        refreshingRates = true
+        rateError = nil
+        defer { refreshingRates = false }
+        do {
+            let quote: UsageDisplayPreferences.Quote = try await api.invoke("fetch_exchange_rates")
+            guard !Task.isCancelled else { return }
+            displayPreferences.wrappedValue.quote = quote
+        } catch {
+            if !Task.isCancelled {
+                rateError = "暂时无法获取汇率，正在使用上次汇率、手动汇率或预设值。"
+            }
         }
     }
 }

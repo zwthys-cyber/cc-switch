@@ -1841,6 +1841,7 @@ pub fn run() {
             commands::sync_session_usage,
             commands::rebuild_codex_usage,
             commands::get_session_usage_last_sync,
+            commands::set_session_auto_sync_enabled,
             commands::fetch_exchange_rates,
             // Stream health check
             commands::stream_check_provider,

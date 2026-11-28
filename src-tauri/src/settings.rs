@@ -1189,6 +1189,10 @@ where
     Ok(())
 }
 
+pub fn set_session_auto_sync_enabled(enabled: bool) -> Result<(), AppError> {
+    mutate_settings(|settings| settings.session_auto_sync_enabled = enabled)
+}
+
 pub fn is_codex_third_party_history_provider_bucket_migrated() -> bool {
     get_settings()
         .local_migrations

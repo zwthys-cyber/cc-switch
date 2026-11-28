@@ -28,6 +28,7 @@ func nativeFixtureAPI(host: String) -> NativeWorkspaceAPI {
 
 private final class WorkspaceFixtureProtocol: URLProtocol {
     private static let pricingLock = NSLock()
+    private static var autoScan = false
     private static var pricingConfig: [String: Any] = [
         "autoSyncEnabled": true, "includeCommonModels": true,
         "selectedModelKeys": [String](), "excludedCommonModelKeys": [String](),
@@ -74,6 +75,22 @@ private final class WorkspaceFixtureProtocol: URLProtocol {
 
     private func fixture(for command: String, args: [String: Any]) -> Any? {
         switch command {
+        case "get_settings":
+            Self.pricingLock.lock()
+            defer { Self.pricingLock.unlock() }
+            return ["sessionAutoSyncEnabled": Self.autoScan]
+        case "set_session_auto_sync_enabled":
+            guard let enabled = args["enabled"] as? Bool else { return nil }
+            Self.pricingLock.lock()
+            defer { Self.pricingLock.unlock() }
+            Self.autoScan = enabled
+            return NSNull()
+        case "get_session_usage_last_sync":
+            return NSNull()
+        case "sync_session_usage":
+            return ["imported": 4, "errors": [String]()] as [String: Any]
+        case "fetch_exchange_rates":
+            return ["rates": ["CNY": 8.0], "fetchedAt": 1_795_218_000_000, "source": "floatrates.com"] as [String: Any]
         case "get_usage_summary":
             return ["totalRequests": 12, "totalCost": "0.42", "totalInputTokens": 75, "totalOutputTokens": 42,
                     "totalCacheReadTokens": 25, "successRate": 100] as [String: Any]

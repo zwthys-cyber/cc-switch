@@ -94,6 +94,38 @@ final class CompanionUITests: XCTestCase {
         XCTAssertEqual(status.value as? String, "202")
     }
 
+    func testNativeUsageConvertsCostsAndSyncsFromSettings() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-usage-ui-test"]
+        app.launch()
+
+        let settings = app.buttons["usage-settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        settings.tap()
+        let currency = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "显示币种")).firstMatch
+        XCTAssertTrue(currency.waitForExistence(timeout: 10))
+        currency.tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "CNY")).firstMatch.tap()
+        let rateSource = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "汇率来源")).firstMatch
+        XCTAssertTrue(rateSource.waitForExistence(timeout: 10))
+        rateSource.tap()
+        app.buttons["自动获取"].tap()
+        let attribution = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "FloatRates")).firstMatch
+        XCTAssertTrue(attribution.waitForExistence(timeout: 10))
+        app.buttons["完成"].tap()
+
+        let total = app.descendants(matching: .any).matching(identifier: "usage-total-cost").firstMatch
+        XCTAssertTrue(total.waitForExistence(timeout: 10))
+        XCTAssertEqual(total.value as? String, "CNY 3.36")
+
+        settings.tap()
+        let sync = app.buttons["usage-sync-now"]
+        if !sync.isHittable { app.swipeUp() }
+        XCTAssertTrue(sync.waitForExistence(timeout: 10))
+        sync.tap()
+        XCTAssertTrue(app.staticTexts["已导入 4 条记录。"].waitForExistence(timeout: 10))
+    }
+
     func testNativeSkillRepositoryDiscoveryAndInstall() {
         let app = XCUIApplication()
         app.launchArguments = ["--native-skills-ui-test"]

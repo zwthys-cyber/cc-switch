@@ -59,6 +59,17 @@ for (const [name, args] of [
   await command(name, args);
 }
 
+const beforeUsageSettings = await command("get_settings");
+await command("set_session_auto_sync_enabled", { enabled: !beforeUsageSettings.sessionAutoSyncEnabled });
+const afterUsageSettings = await command("get_settings");
+assert.deepEqual(afterUsageSettings, {
+  ...beforeUsageSettings,
+  sessionAutoSyncEnabled: !beforeUsageSettings.sessionAutoSyncEnabled,
+});
+await command("set_session_auto_sync_enabled", { enabled: beforeUsageSettings.sessionAutoSyncEnabled });
+const lastSessionSync = await command("get_session_usage_last_sync");
+assert(lastSessionSync === null || Number.isSafeInteger(lastSessionSync));
+
 const usageEnd = Math.floor(Date.now() / 1000);
 const usageScope = { appType: "codex", startDate: usageEnd - 86400, endDate: usageEnd };
 const usage = await command("get_usage_summary", usageScope);
