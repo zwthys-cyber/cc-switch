@@ -126,6 +126,37 @@ final class CompanionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["已导入 4 条记录。"].waitForExistence(timeout: 10))
     }
 
+    func testNativeUsageCalendarShowsDailyActivity() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-usage-ui-test"]
+        app.launch()
+        let link = app.staticTexts["用量热力图"]
+        XCTAssertTrue(app.staticTexts["区间用量"].waitForExistence(timeout: 15))
+        if !link.isHittable { app.swipeUp() }
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        link.tap()
+        let previous = app.buttons["usage-calendar-previous"]
+        XCTAssertTrue(previous.waitForExistence(timeout: 10))
+        previous.tap()
+
+        let calendar = Calendar(identifier: .gregorian)
+        let current = calendar.dateInterval(of: .month, for: Date())!.start
+        let last = calendar.date(byAdding: .month, value: -1, to: current)!
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        let day = app.buttons["usage-calendar-day-" + formatter.string(from: last)]
+        XCTAssertTrue(day.waitForExistence(timeout: 10))
+        day.tap()
+
+        let requests = app.descendants(matching: .any).matching(identifier: "usage-calendar-requests").firstMatch
+        if !requests.isHittable { app.swipeUp() }
+        XCTAssertTrue(requests.waitForExistence(timeout: 10))
+        XCTAssertEqual(requests.value as? String, "11")
+    }
+
     func testNativeSkillRepositoryDiscoveryAndInstall() {
         let app = XCUIApplication()
         app.launchArguments = ["--native-skills-ui-test"]

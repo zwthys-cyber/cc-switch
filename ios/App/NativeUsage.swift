@@ -23,41 +23,12 @@ struct NativeUsageScreen: View {
         var id: Self { self }
     }
 
-    private enum TrendMetric: String, CaseIterable, Identifiable {
-        case requests = "请求", tokens = "Token", cost = "费用"
-        var id: Self { self }
-
-        func value(for day: Day, display: UsageDisplayPreferences) -> Double {
-            switch self {
-            case .requests: Double(day.requestCount)
-            case .tokens: Double(day.totalTokens)
-            case .cost: display.amount(day.totalCost).map { NSDecimalNumber(decimal: $0).doubleValue } ?? 0
-            }
-        }
-
-        func spokenValue(for day: Day, display: UsageDisplayPreferences) -> String {
-            switch self {
-            case .requests: day.requestCount.formatted() + " 次请求"
-            case .tokens: day.totalTokens.formatted() + " Token"
-            case .cost: display.money(day.totalCost)
-            }
-        }
-    }
-
     private struct Selection: Equatable {
         var tool: WorkspaceTool?
         var range = Range.month
         var page = Page.overview
         var provider: String?
         var model: String?
-    }
-
-    private struct Day: Decodable, Identifiable {
-        let date: String
-        let requestCount: Int
-        let totalCost: String
-        let totalTokens: Int
-        var id: String { date }
     }
 
     private struct ProviderStat: Decodable, Identifiable {
@@ -116,8 +87,8 @@ struct NativeUsageScreen: View {
     @State private var selection = Selection()
     @State private var applied: Selection?
     @State private var summary: WorkspaceUsage?
-    @State private var days = [Day]()
-    @State private var metric = TrendMetric.requests
+    @State private var days = [WorkspaceUsageDay]()
+    @State private var metric = WorkspaceUsageMetric.requests
     @State private var providers = [ProviderStat]()
     @State private var models = [ModelStat]()
     @State private var requests = [Request]()
@@ -260,20 +231,28 @@ struct NativeUsageScreen: View {
                     .accessibilityIdentifier("usage-total-cost")
             }
         }
+        if let api {
+            Section {
+                NavigationLink {
+                    WorkspaceUsageCalendar(api: api, filters: usageScope(for: selection), display: display, metric: $metric)
+                } label: { Label("用量热力图", systemImage: "calendar") }
+            }
+        }
         if let trendError {
             WorkspaceLoadError(message: trendError, retry: load)
         } else if !days.isEmpty {
             Section(selection.range == .today ? "每小时趋势" : (selection.range == .all ? "每日趋势（近 30 天）" : "每日趋势")) {
                 Picker("趋势指标", selection: $metric) {
-                    ForEach(TrendMetric.allCases) { option in Text(option.rawValue).tag(option) }
+                    ForEach(WorkspaceUsageMetric.allCases) { option in Text(option.rawValue).tag(option) }
                 }
                 .pickerStyle(.segmented)
                 let stride = max(1, (days.count + 4) / 5)
                 let ticks = days.enumerated().compactMap { index, day in index.isMultiple(of: stride) ? day.date : nil }
                 let preferences = display
-                Chart(days) { day in
+                let plotted = days.filter { metric != .cache || $0.cacheHitRate != nil }
+                Chart(plotted) { day in
                     let x = PlottableValue.value("日期", day.date)
-                    let y = PlottableValue.value(metric.rawValue, metric.value(for: day, display: preferences))
+                    let y = PlottableValue.value(metric.rawValue, metric.value(for: day, display: preferences) ?? 0)
                     switch preferences.chartStyle {
                     case .bars:
                         BarMark(x: x, y: y)
@@ -298,6 +277,8 @@ struct NativeUsageScreen: View {
                             if let value = tick.as(Double.self) {
                                 if metric == .cost {
                                     Text("\(preferences.currency.rawValue) \(value.formatted())")
+                                } else if metric == .cache {
+                                    Text(value.formatted(.percent))
                                 } else {
                                     Text(value.formatted())
                                 }
@@ -309,7 +290,9 @@ struct NativeUsageScreen: View {
                     AxisMarks(values: ticks) { value in
                         AxisGridLine()
                         AxisValueLabel {
-                            if let date = value.as(String.self) { Text(String(date.suffix(5))) }
+                            if let date = value.as(String.self) {
+                                Text(date.count > 10 ? String(date.dropFirst(11).prefix(5)) : String(date.suffix(5)))
+                            }
                         }
                     }
                 }
@@ -417,13 +400,19 @@ struct NativeUsageScreen: View {
 
     private func toolName(_ id: String) -> String { WorkspaceTool(rawValue: id)?.title ?? id }
 
+    private func usageScope(for target: Selection) -> [String: String] {
+        var scope = [String: String]()
+        if let tool = target.tool { scope["appType"] = tool.id }
+        if let provider = target.provider { scope["providerName"] = provider }
+        if let model = target.model { scope["model"] = model }
+        return scope
+    }
+
     private func filters(for target: Selection, now: Date, limitTrend: Bool = false) -> [String: Any] {
         let range = limitTrend && target.range == .all ? Range.month : target.range
-        var values: [String: Any] = ["endDate": Int64(now.timeIntervalSince1970)]
+        var values: [String: Any] = usageScope(for: target)
+        values["endDate"] = Int64(now.timeIntervalSince1970)
         if let start = range.start(relativeTo: now) { values["startDate"] = Int64(start.timeIntervalSince1970) }
-        if let tool = target.tool { values["appType"] = tool.id }
-        if let provider = target.provider { values["providerName"] = provider }
-        if let model = target.model { values["model"] = model }
         return values
     }
 
@@ -448,7 +437,7 @@ struct NativeUsageScreen: View {
                 case .overview:
                     let trendQuery = filters(for: target, now: now, limitTrend: true)
                     async let metrics: WorkspaceUsage = api.invoke("get_usage_summary", args: query)
-                    async let timeline: [Day]? = try? api.invoke("get_usage_trends", args: trendQuery)
+                    async let timeline: [WorkspaceUsageDay]? = try? api.invoke("get_usage_trends", args: trendQuery)
                     let (totals, trend) = (try await metrics, await timeline)
                     guard !Task.isCancelled, selection == target, generation == run else { return }
                     summary = totals
