@@ -120,6 +120,8 @@ struct WorkspaceUsageSettings: View {
                     Picker("显示币种", selection: $display.currency) {
                         ForEach(UsageDisplayPreferences.Currency.allCases) { Text($0.title).tag($0) }
                     }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("usage-currency-picker")
                     if display.currency != .USD { exchangeRate }
                     Picker("趋势图样式", selection: $display.chartStyle) {
                         ForEach(UsageDisplayPreferences.ChartStyle.allCases) { Text($0.rawValue).tag($0) }
@@ -187,6 +189,8 @@ struct WorkspaceUsageSettings: View {
         Picker("汇率来源", selection: $display.rateSource) {
             ForEach(UsageDisplayPreferences.RateSource.allCases) { Text($0.rawValue).tag($0) }
         }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("usage-rate-source-picker")
         if display.rateSource == .manual {
             TextField("1 USD 折合 \(display.currency.rawValue)", text: $rateDraft)
                 .keyboardType(.decimalPad)

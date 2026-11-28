@@ -359,12 +359,16 @@ pub async fn delete_model_pricing(
 #[tauri::command]
 pub async fn sync_session_usage(
     state: State<'_, AppState>,
+    automatic: Option<bool>,
 ) -> Result<crate::services::session_usage::SessionSyncResult, AppError> {
     let db = state.db.clone();
     let _guard = crate::services::session_usage::session_sync_mutex()
         .lock()
         .await;
     tauri::async_runtime::spawn_blocking(move || {
+        if automatic == Some(true) && !crate::settings::get_settings().session_auto_sync_enabled {
+            return crate::services::session_usage::SessionSyncResult::default();
+        }
         crate::services::session_usage::sync_all_unlocked(&db)
     })
     .await

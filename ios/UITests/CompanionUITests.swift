@@ -102,11 +102,11 @@ final class CompanionUITests: XCTestCase {
         let settings = app.buttons["usage-settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
         settings.tap()
-        let currency = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "显示币种")).firstMatch
+        let currency = app.buttons["usage-currency-picker"]
         XCTAssertTrue(currency.waitForExistence(timeout: 10))
         currency.tap()
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "CNY")).firstMatch.tap()
-        let rateSource = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "汇率来源")).firstMatch
+        let rateSource = app.buttons["usage-rate-source-picker"]
         XCTAssertTrue(rateSource.waitForExistence(timeout: 10))
         rateSource.tap()
         app.buttons["自动获取"].tap()

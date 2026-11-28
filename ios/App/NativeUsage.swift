@@ -110,10 +110,6 @@ struct NativeUsageScreen: View {
     }
 
     private struct ScanSettings: Decodable { let sessionAutoSyncEnabled: Bool }
-    private struct RateSelection: Equatable {
-        let currency: UsageDisplayPreferences.Currency
-        let source: UsageDisplayPreferences.RateSource
-    }
 
     let service: any NativeWorkspaceService
     let api: NativeWorkspaceAPI?
@@ -153,6 +149,10 @@ struct NativeUsageScreen: View {
     }
 
     private var display: UsageDisplayPreferences { displayPreferences.wrappedValue }
+
+    private var automaticRatesActive: Bool {
+        api != nil && scenePhase == .active && display.rateSource == .automatic && display.currency != .USD
+    }
 
     var body: some View {
         List {
@@ -200,9 +200,8 @@ struct NativeUsageScreen: View {
         .task(id: autoScan == true && !showingSettings && scenePhase == .active ? scanInterval : nil) {
             await scanWhileVisible()
         }
-        .task(id: RateSelection(currency: display.currency, source: display.rateSource)) {
-            rateError = nil
-            if display.refreshDue { await refreshRates() }
+        .task(id: automaticRatesActive) {
+            if automaticRatesActive && display.refreshDue { await refreshRates() }
         }
         .refreshable {
             await load()
@@ -317,7 +316,6 @@ struct NativeUsageScreen: View {
                 .frame(height: 180)
             }
         }
-
     }
 
     private var providerRows: some View {
@@ -513,13 +511,13 @@ struct NativeUsageScreen: View {
         guard let api else { return }
         do {
             let settings: ScanSettings = try await api.invoke("get_settings")
+            await updateLastScan(api)
             guard !Task.isCancelled else { return }
             autoScan = settings.sessionAutoSyncEnabled
             scanStatusError = nil
         } catch {
             if !Task.isCancelled { scanStatusError = error.localizedDescription }
         }
-        await updateLastScan(api)
     }
 
     private func updateLastScan(_ api: NativeWorkspaceAPI) async {
@@ -566,7 +564,8 @@ struct NativeUsageScreen: View {
         if !silent { syncMessage = nil }
         defer { syncing = false }
         do {
-            let report: SyncReport = try await api.invoke(rebuild ? "rebuild_codex_usage" : "sync_session_usage")
+            let command = rebuild ? "rebuild_codex_usage" : "sync_session_usage"
+            let report: SyncReport = try await api.invoke(command, args: silent ? ["automatic": true] : [:])
             guard !Task.isCancelled else { return }
             if rebuild {
                 syncMessage = "已重建 Codex 用量，导入 \(report.imported) 条，错误 \(report.errors.count) 项，疑似重复 \(report.suspectedDuplicates ?? 0) 条，暂缓 \(report.deferredFiles ?? 0) 个文件。"

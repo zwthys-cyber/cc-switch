@@ -66,6 +66,11 @@ assert.deepEqual(afterUsageSettings, {
   ...beforeUsageSettings,
   sessionAutoSyncEnabled: !beforeUsageSettings.sessionAutoSyncEnabled,
 });
+await command("set_session_auto_sync_enabled", { enabled: false });
+const skippedSessionSync = await command("sync_session_usage", { automatic: true });
+assert.equal(skippedSessionSync.filesScanned, 0);
+assert.equal(skippedSessionSync.imported, 0);
+assert.deepEqual(skippedSessionSync.errors, []);
 await command("set_session_auto_sync_enabled", { enabled: beforeUsageSettings.sessionAutoSyncEnabled });
 const lastSessionSync = await command("get_session_usage_last_sync");
 assert(lastSessionSync === null || Number.isSafeInteger(lastSessionSync));
